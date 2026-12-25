@@ -227,15 +227,13 @@ fn take_answers(known: &mut Known, answers: Vec<(u64, serde_json::Value)>) {
 fn read_tasks_json(folder: &Path) -> Result<TasksFile, String> {
     let path = ::tasks::tasks_json_path(folder);
     let failed = |e: std::io::Error| format!("Could not read tasks.json: {e}");
-    match std::fs::metadata(&path) {
+    let bytes = match text::read_at_most(&path, ::tasks::MAX_TASKS_BYTES) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return Err("tasks.json is too large to read.".into()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(TasksFile::default()),
         Err(e) => return Err(failed(e)),
-        Ok(meta) if meta.len() > ::tasks::MAX_TASKS_BYTES => {
-            return Err("tasks.json is too large to read.".into());
-        }
-        Ok(_) => {}
-    }
-    ::tasks::parse(&std::fs::read_to_string(&path).map_err(failed)?)
+    };
+    ::tasks::parse(&String::from_utf8(bytes).map_err(|_| "tasks.json is not valid UTF-8.")?)
 }
 
 /// The tasks a command offers, by index: the group's defaults if it has any, or else

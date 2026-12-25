@@ -11,6 +11,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -80,14 +81,12 @@ struct Entry {
 #[derive(Clone)]
 enum Row {
     Entry {
-        entry: Entry,
+        /// Shared with the folder's list: rebuilding the rows copies no paths.
+        entry: Rc<Entry>,
         depth: usize,
     },
     /// Where the name of a new file or folder is typed.
-    NewInput {
-        depth: usize,
-        is_dir: bool,
-    },
+    NewInput { depth: usize, is_dir: bool },
 }
 
 #[derive(Clone)]
@@ -136,7 +135,7 @@ pub struct FileTree {
     focus_handle: FocusHandle,
     expanded: HashSet<PathBuf>,
     /// Contents of the folders read so far.
-    children: HashMap<PathBuf, Vec<Entry>>,
+    children: HashMap<PathBuf, Vec<Rc<Entry>>>,
     /// Folders being read, and those that changed while being read (read again).
     loading: HashSet<PathBuf>,
     stale: HashSet<PathBuf>,
@@ -252,6 +251,7 @@ impl FileTree {
 
     fn loaded(&mut self, dir: PathBuf, entries: Vec<Entry>, cx: &mut Context<Self>) {
         self.loading.remove(&dir);
+        let entries: Vec<Rc<Entry>> = entries.into_iter().map(Rc::new).collect();
         self.forget_missing(&dir, &entries);
         self.children.insert(dir.clone(), entries);
         self.rebuild_rows(cx);
@@ -271,7 +271,7 @@ impl FileTree {
 
     /// Drops what is remembered about subfolders of `dir` that no longer exist, so the
     /// caches only hold what is on disk.
-    fn forget_missing(&mut self, dir: &Path, entries: &[Entry]) {
+    fn forget_missing(&mut self, dir: &Path, entries: &[Rc<Entry>]) {
         let Some(old) = self.children.get(dir) else {
             return;
         };
@@ -458,7 +458,7 @@ impl FileTree {
     fn selected_entry(&self) -> Option<Entry> {
         let index = self.selected_index()?;
         match &self.rows[index] {
-            Row::Entry { entry, .. } => Some(entry.clone()),
+            Row::Entry { entry, .. } => Some(Entry::clone(entry)),
             Row::NewInput { .. } => None,
         }
     }
@@ -519,7 +519,7 @@ impl FileTree {
             self.set_expanded(&entry.path, expand, cx);
         } else {
             cx.emit(FileTreeEvent::OpenFile {
-                path: entry.path,
+                path: entry.path.clone(),
                 focus,
             });
         }
@@ -1503,7 +1503,7 @@ impl FileTree {
                                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                                     cx.stop_propagation();
                                     this.open_menu(
-                                        Some(menu_entry.clone()),
+                                        Some(Entry::clone(&menu_entry)),
                                         event.position,
                                         window,
                                         cx,

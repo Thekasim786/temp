@@ -96,6 +96,10 @@ impl Workspace {
                 acp::files::line_window(&text, line, limit).to_owned()
             };
             if let Some(rope) = open {
+                // The same limit as for a file on disk: an open document can be larger.
+                if rope.len_bytes() as u64 > MAX_FILE_BYTES {
+                    return Err(refused(format!("{} is larger than 16 MB", path.display())));
+                }
                 return Ok(cx.background_spawn(async move { window_of(rope) }).await);
             }
             cx.background_spawn(async move {

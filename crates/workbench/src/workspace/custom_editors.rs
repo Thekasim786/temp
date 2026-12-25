@@ -639,9 +639,13 @@ impl Workspace {
         };
         let path = custom.path.clone();
         let written = cx.background_spawn(async move {
-            if !fileops::is_inside(&root, &path) {
-                return Err("it saves files of the open folder only".to_owned());
-            }
+            // Inside the folder, and not in `.git` or `.knurl` (also through a link).
+            let rules = fileops::Confined::new(&text::normalize_path(&root))?;
+            let named =
+                (path.to_str()).ok_or_else(|| "the file's name is not valid Unicode".to_owned())?;
+            rules.resolve_for_write(named).map_err(|_| {
+                "it saves files of the open folder only, outside .git and .knurl".to_owned()
+            })?;
             let bytes = BASE64
                 .decode(data)
                 .map_err(|_| "the content is not base64".to_owned())?;

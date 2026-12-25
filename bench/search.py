@@ -12,9 +12,12 @@ import argparse
 import json
 import statistics
 import subprocess
+import sys
 import time
 from pathlib import Path
 
+# Its neighbours, also when Python runs with -I.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import editors
 
 EXE = editors.REPO / "target/release/examples/time_search.exe"

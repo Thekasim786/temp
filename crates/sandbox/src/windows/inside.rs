@@ -16,7 +16,8 @@ use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use windows_sys::Win32::Foundation::{
-    HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation, WAIT_OBJECT_0,
+    DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation,
+    WAIT_OBJECT_0,
 };
 use windows_sys::Win32::Security::{
     CreateRestrictedToken, DISABLE_MAX_PRIVILEGE, LUA_TOKEN, SID_AND_ATTRIBUTES,
@@ -104,11 +105,6 @@ fn serve() -> Result<i32, String> {
     input.read_line(&mut line).map_err(|e| e.to_string())?;
     drop(input);
     let request: Request = serde_json::from_str(&line).map_err(|e| e.to_string())?;
-    // Whoever asked is gone, or wants the command to end: with this process ends its job.
-    std::thread::spawn(|| {
-        let _ = io::copy(&mut io::stdin(), &mut io::sink());
-        std::process::exit(1);
-    });
     let error = |what: &'static str| move |code: u32| format!("{what} (error {code})");
     let marks = request.marks.iter().map(|mark| Sid::parse(mark));
     let marks: Vec<Sid> = (marks.collect::<Result<_, u32>>()).map_err(error("the marks"))?;
@@ -124,6 +120,21 @@ fn serve() -> Result<i32, String> {
     clear_homes(homes, Some(&request.home));
     let begin = SystemTime::now();
     let job = job().map_err(error("limiting the command"))?;
+    // Whoever asked is gone, or wants the command to end: its job ends, and the folders it
+    // made are opened again and its home deleted below, as after any command.
+    let own_job = duplicate(&job).map_err(error("limiting the command"))?;
+    // Moved to the thread as a number (a handle can't be sent), owned there again.
+    let own_job = std::mem::ManuallyDrop::new(own_job).0 as usize;
+    std::thread::spawn(move || {
+        let job = Owned(own_job as HANDLE);
+        let _ = io::copy(&mut io::stdin(), &mut io::sink());
+        // SAFETY: the handle is this thread's own, open until `job` is dropped.
+        unsafe { TerminateJobObject(job.0, 1) };
+        // The command ended, so the clean-up below is under way; should it hang, this
+        // process ends anyway.
+        std::thread::sleep(std::time::Duration::from_secs(30));
+        std::process::exit(1);
+    });
     let desktop = Desktop::new().map_err(error("a desktop for the command"))?;
     let code = start(&request, &token, &job, &desktop).map_err(error("starting the command"));
     // Also what the program left running.
@@ -211,6 +222,27 @@ fn token(account: &Sid, marks: &[Sid]) -> Result<Owned, u32> {
 }
 
 /// What ends with this process, and has limits.
+/// Another handle of this process to the same `job`, with the same rights.
+fn duplicate(job: &Owned) -> Result<Owned, u32> {
+    let mut copy: HANDLE = null_mut();
+    // SAFETY: both handles are of this process; `copy` receives a new one, owned below.
+    let done = unsafe {
+        DuplicateHandle(
+            GetCurrentProcess(),
+            job.0,
+            GetCurrentProcess(),
+            &mut copy,
+            0,
+            0,
+            DUPLICATE_SAME_ACCESS,
+        )
+    };
+    if done == 0 {
+        return Err(last_error());
+    }
+    Ok(Owned(copy))
+}
+
 fn job() -> Result<Owned, u32> {
     // SAFETY: the structures are the ones for their classes, and zero is valid for the rest
     // of their fields. No other process can open the job: it has no name.

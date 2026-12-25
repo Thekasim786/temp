@@ -118,6 +118,49 @@ fn a_file_changed_meanwhile_is_noticed_and_a_saved_one_not_restored() {
     assert_eq!(backups(&store.dir).unwrap().len(), 1);
 }
 
+/// The same text with line endings changed but not saved yet is still unsaved (review
+/// finding: the backup was taken for saved and removed).
+#[test]
+fn a_change_of_line_endings_alone_is_still_restored() {
+    let dir = Dir::new("session-line-endings");
+    let path = dir.file("a.txt", "one\ntwo\n");
+    {
+        let (store, _) = dir.restore();
+        let mut doc = Document::open(&path).unwrap();
+        assert!(!doc.crlf);
+        doc.crlf = true;
+        doc.dirty = true;
+        store.back_up(&BackupId::unique(), &doc).unwrap();
+    }
+    let (_, found) = dir.restore();
+    assert_eq!(found.documents.len(), 1);
+    assert!(found.documents[0].1.crlf);
+}
+
+/// A damaged list of tabs is reported once and kept aside; unsaved text still comes back.
+#[test]
+fn a_damaged_list_of_tabs_is_reported_and_kept_aside() {
+    let dir = Dir::new("session-damaged-tabs");
+    let slot = {
+        let (store, _) = dir.restore();
+        store
+            .back_up(&BackupId::unique(), &untitled("kept"))
+            .unwrap();
+        fs::write(store.dir.join(SESSION_FILE), "{ not json").unwrap();
+        store.dir.clone()
+    };
+    let (_, found) = dir.restore();
+    assert_eq!(texts(&found), ["kept"]);
+    assert!(
+        found.problems.iter().any(|p| p.contains("open tabs")),
+        "{:?}",
+        found.problems
+    );
+    assert!(slot.join("session.json.bad").is_file());
+    let (_, again) = dir.restore();
+    assert!(!again.problems.iter().any(|p| p.contains("open tabs")));
+}
+
 #[test]
 fn two_windows_do_not_share_and_what_one_left_is_found_by_the_next() {
     let dir = Dir::new("session-two");
@@ -186,7 +229,8 @@ fn damaged_files_are_reported_once_and_kept() {
     }
     let (store, found) = dir.restore();
     assert_eq!(texts(&found), ["good"]);
-    assert_eq!(found.problems.len(), 5);
+    // Five backups and the list of tabs.
+    assert_eq!(found.problems.len(), 6);
     assert!(store.dir.join("c.damaged").exists());
     drop(store);
     assert!(dir.restore().1.problems.is_empty());

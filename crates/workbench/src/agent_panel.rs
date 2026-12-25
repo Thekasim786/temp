@@ -2634,9 +2634,16 @@ fn touched(update: &ToolCallUpdate, known: Option<&ToolCall>) -> Vec<PathBuf> {
 /// in the copy, and not among the hidden files, where programs keep what they run and what
 /// is allowed. Touches the disk.
 fn may_edit_freely(rules: &Confined, path: &Path) -> bool {
-    let resolved = (path.to_str()).and_then(|path| rules.resolve_for_write(path).ok());
-    resolved
-        .is_some_and(|path| !(rules.display(&path).split('/')).any(|name| name.starts_with('.')))
+    let Some(resolved) = (path.to_str()).and_then(|path| rules.resolve_for_write(path).ok()) else {
+        return false;
+    };
+    let hidden = |shown: &str| shown.split('/').any(|name| name.starts_with('.'));
+    // As named, and where it really leads: `VSCODE~1` (a short name) or a link can be
+    // `.vscode` on disk.
+    !hidden(&rules.display(&resolved))
+        && rules
+            .display_real(&resolved)
+            .is_some_and(|real| !hidden(&real))
 }
 
 /// What to tell the user about how a turn ended, if anything.

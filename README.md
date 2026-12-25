@@ -75,14 +75,14 @@ The goal is a complete native IDE first, then a built-in AI agent platform. See 
 
 ## Speed and memory
 
-Measured on 2026-12-24 on one laptop (Ryzen 5 5600H, 16 GB, Windows 11), with the same source file open in both editors:
+Measured on 2026-12-25 on one laptop left idle (Ryzen 5 5600H, 16 GB, Windows 11), with a release build made as the installer makes it, and the same source file open in both editors:
 
 | | Start until the file is visible | Memory, committed | Memory, in RAM | Processor while idle |
 |---|---|---|---|---|
-| Knurl (build 6ae9aff) | 0.40 s | 121 MB | 22 MB | 0.6% of one core |
-| VS Code 1.151.1 | 1.67 s | 999 MB | 558 MB | 0.6% of one core |
+| Knurl (build c100830) | 0.41 s | 121 MB | 22 MB | 0.10% of one core |
+| VS Code 1.151.1 | 1.64 s | 1005 MB | 562 MB | 1.09% of one core |
 
-Startup is the median of 10 warm starts; memory and processor time are for all of an editor's processes, over one minute at rest. Each editor had a fresh profile without extensions or language servers, which add to both. "In RAM" may leave out memory shared with the graphics driver, so compare the committed column. Processor use at rest is about the same in both, and one minute of it says little: Knurl used 0.1% in two more windows left alone for over two minutes, and VS Code between 0.3 and 1.8% on other days. VS Code also does more than Knurl does. On real work (build aed76c0, median of 5 warm starts, memory 20 seconds after the start):
+Startup is the median of 10 warm starts; memory and processor time are for all of an editor's processes, over one minute at rest. Each editor had a fresh profile without extensions or language servers, which add to both. "In RAM" may leave out memory shared with the graphics driver, so compare the committed column. One minute of processor use at rest says little on its own: on 2026-12-24, with the laptop busy with other work, both editors used 0.6%; with it idle, Knurl used 0.1 to 0.3% in every window measured, and VS Code 0.4 to 1.1%. VS Code also does more than Knurl does. On real work (build aed76c0, median of 5 warm starts, memory 20 seconds after the start):
 
 | | | Start until it is visible | Memory, committed | Processor time for 5 s of scrolling |
 |---|---|---|---|---|
@@ -106,16 +106,17 @@ No extensions were installed in VS Code, but it brings 35 of its own that run co
 
 VS Code understands JavaScript out of the box, which is part of its memory; Knurl needs a language server installed for that, and the server would add its own. Searching a project for text took Knurl 13 to 115 ms and ripgrep, which VS Code searches with, 34 to 281 ms, with the same matches; ripgrep's times include starting it.
 
-**With the same extensions in both** (Live Server, Google Antigravity and Kimi Code, the same versions; build e4e068f, a project of 451 files, median of 10 warm starts, memory 35 seconds after the start):
+**With the same extensions in both** (Live Server, Google Antigravity and Kimi Code, the same versions; build c100830, Knurl's own source as the project, 509 files, median of 10 warm starts, memory 35 seconds after the start, processor over the next 30 seconds):
 
-| | Start until it is visible | Memory, committed | Memory, in RAM |
-|---|---|---|---|
-| Knurl, no extensions | 0.38 s | 119 MB | 20 MB |
-| Knurl, 3 extensions | 0.40 s | 210 MB | 98 MB |
-| VS Code, no extensions | 1.62 s | 969 MB | 550 MB |
-| VS Code, 3 extensions | 1.66 s | 1157 MB | 673 MB |
+| | Start until it is visible | Memory, committed | Memory, in RAM | Processor while idle |
+|---|---|---|---|---|
+| Knurl, no extensions | 0.41 s | 119 MB | 21 MB | 0.21% |
+| Knurl, 3 extensions | 0.40 s | 211 MB | 98 MB | 0.26% |
+| VS Code, no extensions | 1.63 s | 948 MB | 550 MB | 0.36% |
+| VS Code, 3 extensions | 1.64 s | 1179 MB | 709 MB | 6.15% |
+| VS Code, its own 35 extensions off | 1.56 s | 921 MB | 508 MB | 0.68% |
 
-Live Server and Antigravity were running in both when the memory was taken; Kimi Code starts in neither until it is used. The chats of Antigravity and Kimi are web pages, which Knurl could not show when this was measured; none was open in either. At rest that build of Knurl used more processor time, 0.3 to 3.7% of one core against 0.3 to 0.7%; the cause is fixed since build 52c8c8d, but this table was not measured again.
+Live Server and Antigravity were running in both when the memory was taken; Kimi Code starts in neither until it is used, and no chat page was open. Processor use is from one 30-second window each: the 6.15% of VS Code with extensions is what its extensions did then (most likely Antigravity at work in the background), not a steady figure. On 2026-12-24 (build e4e068f, laptop busy), Knurl with these extensions used 0.3 to 3.7%; the cause was fixed in build 52c8c8d, and this run is the first to show it.
 
 One machine is not every machine: run it on yours (Windows, Python 3, a release build):
 

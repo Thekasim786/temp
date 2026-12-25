@@ -212,13 +212,30 @@ pub fn write_config_file(path: &Path, text: &str) -> anyhow::Result<()> {
     text::write_atomically(path, text.as_bytes())
 }
 
+/// Largest configuration file read (settings, keybindings). Far beyond any real one; a
+/// larger file is reported, not read, so it can't hold the editor up.
+pub const MAX_CONFIG_BYTES: u64 = 16 * 1024 * 1024;
+
 /// Reads a configuration file; a missing file reads as empty.
 pub fn read_config_file(path: &Path) -> anyhow::Result<String> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => Ok(text),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-        Err(err) => Err(err).with_context(|| format!("could not read {}", path.display())),
+    use std::io::Read as _;
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(String::new()),
+        Err(err) => return Err(err).with_context(|| format!("could not read {}", path.display())),
+    };
+    let mut text = String::new();
+    file.take(MAX_CONFIG_BYTES + 1)
+        .read_to_string(&mut text)
+        .with_context(|| format!("could not read {}", path.display()))?;
+    if text.len() as u64 > MAX_CONFIG_BYTES {
+        anyhow::bail!(
+            "{} is larger than {} MB; it was not read",
+            path.display(),
+            MAX_CONFIG_BYTES / (1024 * 1024)
+        );
     }
+    Ok(text)
 }
 
 /// Reads a configuration file, applies `edit` to its text and writes it back

@@ -510,16 +510,13 @@ impl Debugger {
 /// there is none.
 pub fn read_launch(folder: &Path) -> Result<Option<dap::LaunchFile>, String> {
     let path = dap::launch::launch_json_path(folder);
-    let meta = match std::fs::metadata(&path) {
-        Ok(meta) => meta,
+    let bytes = match text::read_at_most(&path, dap::launch::MAX_LAUNCH_BYTES) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return Err("launch.json is too large to read.".into()),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(err) => return Err(format!("Could not read launch.json: {err}")),
     };
-    if meta.len() > dap::launch::MAX_LAUNCH_BYTES {
-        return Err("launch.json is too large to read.".into());
-    }
-    let text =
-        std::fs::read_to_string(&path).map_err(|e| format!("Could not read launch.json: {e}"))?;
+    let text = String::from_utf8(bytes).map_err(|_| "launch.json is not valid UTF-8.")?;
     dap::launch::parse(&text).map(Some)
 }
 

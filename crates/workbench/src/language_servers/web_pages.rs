@@ -161,7 +161,7 @@ impl LanguageServers {
         cx.emit(PageEvent::Asked {
             key: PageKey { server: id, page },
             access: program.access,
-            acting: server.acting > 0,
+            acting: server.acting.now(),
             ask,
         });
     }

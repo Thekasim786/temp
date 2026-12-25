@@ -251,10 +251,16 @@ pub fn search_folder(
             let disk;
             let bytes: &[u8] = match buffer {
                 Some(text) => text.as_bytes(),
-                None => match std::fs::read(entry.path()) {
-                    Ok(read) => {
+                // With the limit again: the file may have grown since its size was read,
+                // and a size that could not be read says nothing.
+                None => match text::read_at_most(entry.path(), limits.max_file_size) {
+                    Ok(Some(read)) => {
                         disk = read;
                         &disk
+                    }
+                    Ok(None) => {
+                        skipped_large.fetch_add(1, Ordering::Relaxed);
+                        return WalkState::Continue;
                     }
                     Err(_) => return WalkState::Continue,
                 },
@@ -308,6 +314,8 @@ pub fn search_bytes(bytes: &[u8], matcher: &Matcher, limit: usize) -> (Vec<LineM
     let mut scanned = 0usize;
     let mut col_byte = 0usize;
     let mut col = 0u32;
+    // The end of the line being matched in, found once for all its matches.
+    let mut known_line_end: Option<usize> = None;
     for m in matcher.bytes.find_iter(bytes) {
         if m.start() == m.end() {
             continue;
@@ -322,13 +330,17 @@ pub fn search_bytes(bytes: &[u8], matcher: &Matcher, limit: usize) -> (Vec<LineM
             line_start = scanned + memchr::memrchr(b'\n', segment).map_or(0, |i| i + 1);
             col_byte = line_start;
             col = 0;
+            known_line_end = None;
         }
         scanned = m.start();
         col += char_count(&bytes[col_byte..m.start()]);
         col_byte = m.start();
 
-        let line_end =
-            memchr::memchr(b'\n', &bytes[m.start()..]).map_or(bytes.len(), |i| m.start() + i);
+        let line_end = match known_line_end {
+            Some(end) if m.start() <= end => end,
+            _ => memchr::memchr(b'\n', &bytes[m.start()..]).map_or(bytes.len(), |i| m.start() + i),
+        };
+        known_line_end = Some(line_end);
         let (end_line, end_col) = if m.end() <= line_end {
             (line, col + char_count(&bytes[m.start()..m.end()]))
         } else {

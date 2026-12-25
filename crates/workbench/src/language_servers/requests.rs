@@ -38,6 +38,9 @@ pub struct ServerEdit {
     /// Text edits and file operations, in the server's order.
     pub steps: Vec<Step>,
     pub encoding: Encoding,
+    /// From an extension with limits: files open in tabs must be inside the open folder
+    /// too, not only those changed on disk.
+    pub confined: bool,
 }
 
 /// One code action a server offered.
@@ -366,6 +369,7 @@ impl LanguageServers {
     ) -> Option<Task<Result<ServerEdit, String>>> {
         let ctx = self.symbol_context(buffer, cx, |features| features.rename.is_some())?;
         let encoding = ctx.features.encoding;
+        let confined = self.is_limited_host(ctx.server);
         let request = ctx.client.request_raw::<Option<lsp_types::WorkspaceEdit>>(
             "textDocument/rename",
             json!({
@@ -382,6 +386,7 @@ impl LanguageServers {
             Ok(ServerEdit {
                 steps: lsp::edits::workspace_edit(edit)?,
                 encoding,
+                confined,
             })
         }))
     }
@@ -486,8 +491,15 @@ impl LanguageServers {
         };
         let encoding = features.encoding;
         let resolves = features.code_actions == Some(true) || self.is_host(server);
+        let confined = self.is_limited_host(server);
         let to_edit = move |edit: Option<lsp_types::WorkspaceEdit>| {
-            edit.map(|e| lsp::edits::workspace_edit(e).map(|steps| ServerEdit { steps, encoding }))
+            edit.map(|e| {
+                lsp::edits::workspace_edit(e).map(|steps| ServerEdit {
+                    steps,
+                    encoding,
+                    confined,
+                })
+            })
         };
         match action.raw.clone() {
             CodeActionOrCommand::Command(command) => Task::ready(Ok(ResolvedAction {
@@ -549,15 +561,11 @@ impl LanguageServers {
             "workspace/executeCommand",
             json!({ "command": command.command, "arguments": command.arguments }),
         );
-        s.acting += 1;
-        cx.spawn(async move |this, cx| {
+        // Held until the answer, or until whoever asked gives up and drops the task.
+        let acting = s.acting.begin();
+        cx.spawn(async move |_, _| {
             let result = request.await.map(|_| ()).map_err(|e| e.to_string());
-            this.update(cx, |this, _| {
-                if let Some(s) = this.server_mut(server) {
-                    s.acting = s.acting.saturating_sub(1);
-                }
-            })
-            .ok();
+            drop(acting);
             result
         })
     }
@@ -587,7 +595,7 @@ impl LanguageServers {
             );
         };
         let is_host = self.is_host(id);
-        if server.acting == 0 && !is_host {
+        if !server.acting.now() && !is_host {
             refuse("Knurl applies a server's edits only while running an action the user chose");
             return;
         }
@@ -608,6 +616,7 @@ impl LanguageServers {
             edit: steps.map(|steps| ServerEdit {
                 steps,
                 encoding: features.encoding,
+                confined: self.is_limited_host(id),
             }),
             label: (params.label.map(|l| l.chars().take(200).collect())).or(own),
             client: client.clone(),

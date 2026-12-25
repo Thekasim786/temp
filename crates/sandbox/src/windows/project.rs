@@ -13,9 +13,8 @@ use super::sys::{Sid, random};
 /// Folders (or files) through which a command could make programs of the user run something,
 /// or change what agents may do. The same ones are closed to the agent's file tools.
 const LOCKED: [&str; 4] = [".git", ".hg", ".svn", ".knurl"];
-/// How far below the project folder they are looked for, and in how many folders.
-const DEPTH: usize = 4;
-const MAX_FOLDERS: usize = 20_000;
+/// In how many folders they are looked for, the nearest to the top first, however deep.
+pub const MAX_FOLDERS: usize = 20_000;
 
 /// Most projects that are open to the sandbox. One more closes the one used longest ago.
 pub const SLOTS: u8 = 64;
@@ -141,7 +140,7 @@ impl Note {
     /// Takes back what [`Project::open`] did.
     fn close(self, account_name: &str, account: &Sid) {
         if self.root.is_dir() {
-            for path in locked(&self.root) {
+            for path in locked(&self.root).0 {
                 let _ = access::forget(&path, &[account]);
             }
             let mark = Sid::not_for(account_name, self.slot);
@@ -158,6 +157,9 @@ pub struct Project {
     pub root: PathBuf,
     /// Its number among the open ones, for [`Sid::not_for`].
     pub slot: u8,
+    /// Opened now, and too large to look through for all that is [`LOCKED`]: the user is
+    /// told once.
+    pub too_large: bool,
 }
 
 impl Project {
@@ -182,7 +184,8 @@ impl Project {
         let file = projects.join(digest(&root));
 
         // Closed before the rest is opened, so there is no moment without.
-        for path in locked(&root) {
+        let (locked, whole) = locked(&root);
+        for path in locked {
             if !access::has(&path, account, Right::Locked).map_err(failed)? {
                 access::set(&path, &[(account, Right::Locked)]).map_err(failed)?;
             }
@@ -197,7 +200,12 @@ impl Project {
                 let now = File::options().append(true).open(&file);
                 let _ = now.and_then(|file| file.set_modified(SystemTime::now()));
                 let slot = note.slot;
-                return Ok(Self { root, slot });
+                let too_large = false;
+                return Ok(Self {
+                    root,
+                    slot,
+                    too_large,
+                });
             }
             // Made anew, or a copy.
             let _ = fs::remove_file(&file);
@@ -225,14 +233,19 @@ impl Project {
         fs::create_dir_all(&projects)
             .and_then(|()| fs::write(&file, format!("{slot}\n{}", root.display())))
             .map_err(|e| format!("The sandbox could not keep a note of the folder: {e}."))?;
-        Ok(Self { root, slot })
+        let too_large = !whole;
+        Ok(Self {
+            root,
+            slot,
+            too_large,
+        })
     }
 
     /// Takes away what a command made that it may not have, and says so. Git would refuse to
     /// use such a folder anyway, since another account owns it; other programs may not.
     pub fn clean(&self, account: &Sid) -> Vec<String> {
         let mut notes = Vec::new();
-        for path in locked(&self.root) {
+        for path in locked(&self.root).0 {
             if access::is_owner(&path, account) != Ok(true) {
                 continue;
             }
@@ -305,10 +318,11 @@ pub fn plain(root: &Path) -> Result<PathBuf, String> {
     Ok(real)
 }
 
-/// Everything called like one of [`LOCKED`] near the top of the project.
-fn locked(root: &Path) -> Vec<PathBuf> {
+/// Everything called like one of [`LOCKED`] in the project, and whether all of it was looked
+/// through.
+fn locked(root: &Path) -> (Vec<PathBuf>, bool) {
     let mut found = Vec::new();
-    walk(root, &mut |entry| {
+    let whole = walk(root, &mut |entry| {
         let name = entry.file_name();
         let locked = LOCKED.iter().any(|l| name.eq_ignore_ascii_case(l));
         if locked {
@@ -316,19 +330,24 @@ fn locked(root: &Path) -> Vec<PathBuf> {
         }
         !locked
     });
-    found
+    (found, whole)
 }
 
-/// Shows `look` what is in `root`, [`DEPTH`] folders down, except in folders where it says no.
-/// Links are not followed.
-pub fn walk(root: &Path, look: &mut dyn FnMut(&fs::DirEntry) -> bool) {
+/// Shows `look` what is in `root` and below, except in folders where it says no, the folders
+/// nearest to the top first. Links are not followed. Whether it got through all of it within
+/// [`MAX_FOLDERS`].
+pub fn walk(root: &Path, look: &mut dyn FnMut(&fs::DirEntry) -> bool) -> bool {
+    walk_within(root, MAX_FOLDERS, look)
+}
+
+fn walk_within(root: &Path, most: usize, look: &mut dyn FnMut(&fs::DirEntry) -> bool) -> bool {
     let mut level = vec![root.to_path_buf()];
-    let mut left = MAX_FOLDERS;
-    for _ in 0..DEPTH {
+    let mut left = most;
+    while !level.is_empty() {
         let mut next = Vec::new();
         for dir in level {
             if left == 0 {
-                return;
+                return false;
             }
             left -= 1;
             for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
@@ -339,6 +358,7 @@ pub fn walk(root: &Path, look: &mut dyn FnMut(&fs::DirEntry) -> bool) {
         }
         level = next;
     }
+    true
 }
 
 /// Where the sandbox keeps what it knows. Only the user can read it.
@@ -387,16 +407,22 @@ mod tests {
     }
 
     #[test]
-    fn what_is_locked_is_found_a_few_folders_down() {
+    fn what_is_locked_is_found_however_deep() {
         let dir = std::env::temp_dir().join(format!("sandbox-locked-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join(".GIT/hooks/.git")).unwrap();
         fs::create_dir_all(dir.join("a/b")).unwrap();
         fs::write(dir.join("a/b/.git"), "gitdir: x").unwrap();
         fs::write(dir.join(".gitignore"), "").unwrap();
-        let mut found = locked(&dir);
+        fs::create_dir_all(dir.join("src/github.com/org/repo/.git/hooks")).unwrap();
+        let (mut found, whole) = locked(&dir);
         found.sort();
-        assert_eq!(found, [dir.join(".GIT"), dir.join("a/b/.git")]);
+        let deep = dir.join("src/github.com/org/repo/.git");
+        assert_eq!(found, [dir.join(".GIT"), dir.join("a/b/.git"), deep]);
+        assert!(whole);
+        // Too many folders: it says so.
+        assert!(!walk_within(&dir, 3, &mut |_| true));
+        assert!(walk_within(&dir, 100, &mut |_| true));
         fs::remove_dir_all(&dir).unwrap();
     }
 }

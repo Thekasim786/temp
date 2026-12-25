@@ -119,6 +119,10 @@ fn shown(start: &Start) -> String {
 
 /// Whether `cwd` is in `root`, links followed. Disk I/O.
 pub(super) fn runs_inside(cwd: &Path, root: &Path) -> bool {
+    // One on another computer is not looked at (that alone offers the user's sign-in).
+    if fileops::is_other_computer(cwd, Some(root)) {
+        return false;
+    }
     match (std::fs::canonicalize(cwd), std::fs::canonicalize(root)) {
         (Ok(cwd), Ok(root)) => cwd.starts_with(root),
         _ => false,

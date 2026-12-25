@@ -29,29 +29,29 @@ impl Workspace {
         let Some(editor) = self.active_editor(cx) else {
             return self.show_message("Open a file to run it.".into(), cx);
         };
-        let (source, selection) = {
+        let (source, selection, too_large) = {
             let e = editor.read(cx);
             let range = e.primary().range();
-            let selection = (!range.is_empty())
-                .then(|| e.rope().slice(range).to_string())
+            // Measured before it is copied: a huge selection is refused without copying it.
+            let slice = (!range.is_empty()).then(|| e.rope().slice(range));
+            let too_large = slice.is_some_and(|slice| slice.len_bytes() > MAX_SELECTION_BYTES);
+            let selection = (slice.filter(|_| !too_large))
+                .map(|slice| slice.to_string())
                 .filter(|s| !s.trim().is_empty());
-            (e.doc(cx).path.clone(), selection)
+            (e.doc(cx).path.clone(), selection, too_large)
         };
+        if too_large {
+            return self.show_message(
+                "The selection is too large to run on its own (1 MB at most).".into(),
+                cx,
+            );
+        }
         let Some(source) = source else {
             return self.show_message(
                 "Save the file first: Run Code runs files that are on disk.".into(),
                 cx,
             );
         };
-        if selection
-            .as_ref()
-            .is_some_and(|s| s.len() > MAX_SELECTION_BYTES)
-        {
-            return self.show_message(
-                "The selection is too large to run on its own (1 MB at most).".into(),
-                cx,
-            );
-        }
         let workspace = self.root(cx);
         // A file from elsewhere needs its own folder trusted, not just the open one.
         let folder = workspace

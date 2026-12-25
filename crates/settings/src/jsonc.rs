@@ -225,11 +225,23 @@ fn render(value: &Value, indent: &str) -> String {
 }
 
 /// Position of the comma right after `end` in the original text, if the next character
-/// that is not whitespace is one. Comments start with `/`, so a comma inside one is never
-/// mistaken for a separator; a trailing comma (blanked by [`strip`]) is found.
+/// that is neither whitespace nor in a comment is one (`1 /* why */,` has its comma). A
+/// comma inside a comment is never mistaken for a separator; a trailing comma (blanked by
+/// [`strip`]) is found.
 fn comma_after(text: &str, end: usize) -> Option<usize> {
     let s = text.as_bytes();
-    let i = skip_ws(s, end);
+    let mut i = skip_ws(s, end);
+    loop {
+        if s[i..].starts_with(b"//") {
+            let line_end = s[i..].iter().position(|&b| b == b'\n')?;
+            i = skip_ws(s, i + line_end);
+        } else if s[i..].starts_with(b"/*") {
+            let close = s[i + 2..].windows(2).position(|w| w == b"*/")?;
+            i = skip_ws(s, i + 2 + close + 2);
+        } else {
+            break;
+        }
+    }
     (s.get(i) == Some(&b',')).then_some(i)
 }
 
@@ -438,6 +450,31 @@ mod tests {
 
         let out = set_member("", "b", Some(&json!({"x": 1}))).unwrap();
         assert_eq!(parse::<Value>(&out).unwrap(), json!({"b": {"x": 1}}));
+    }
+
+    /// A comment between a value and its comma (review finding): adding after it must not
+    /// add a second comma, and removing must take the comma too.
+    #[test]
+    fn a_comment_before_the_comma_keeps_the_file_valid() {
+        for text in [
+            "{\n  \"a\": 1 /* why */,\n}",
+            "{\n  \"a\": 1 // why\n  ,\n}",
+            "{ \"a\": 1 /* x */ /* y */ , }",
+        ] {
+            let out = set_member(text, "b", Some(&json!(2))).unwrap();
+            assert_eq!(
+                parse::<Value>(&out).unwrap(),
+                json!({"a": 1, "b": 2}),
+                "{out}"
+            );
+        }
+        let text = "{\n  \"a\": 1 /* why */,\n  \"b\": 2\n}";
+        let out = set_member(text, "a", None).unwrap();
+        assert_eq!(parse::<Value>(&out).unwrap(), json!({"b": 2}), "{out}");
+        let out = set_member(text, "b", None).unwrap();
+        assert_eq!(parse::<Value>(&out).unwrap(), json!({"a": 1}), "{out}");
+        // An unclosed comment is no comma, and nothing panics.
+        assert!(set_member("{ \"a\": 1 /* open }", "b", Some(&json!(2))).is_err());
     }
 
     #[test]

@@ -154,7 +154,12 @@ impl Syntax {
         if let Some((_, edits)) = &mut self.in_flight {
             edits.push(*edit);
         }
-        self.lines.changed_at(edit.start_position.row);
+        let rows = (
+            edit.start_position.row,
+            edit.old_end_position.row,
+            edit.new_end_position.row,
+        );
+        self.lines.changed(rows.0, rows.1, rows.2);
         self.stale = self.has_grammar();
     }
 

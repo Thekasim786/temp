@@ -478,10 +478,12 @@ async function findFiles(host, include, exclude, most = Infinity, token) {
   const without = Object.keys(hidden).filter((glob) => hidden[glob] === true);
   if (exclude) without.push(exclude);
   const found = [];
+  // Taken in order by an index: `shift()` would move every folder left each time.
   const folders = [base];
+  let next = 0;
   let looked = 0;
-  while (folders.length && found.length < most && !token?.isCancellationRequested) {
-    const folder = folders.shift();
+  while (next < folders.length && found.length < most && !token?.isCancellationRequested) {
+    const folder = folders[next++];
     // A folder that can't be read is left out, as in a search.
     const entries = await fs.promises.readdir(folder, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {

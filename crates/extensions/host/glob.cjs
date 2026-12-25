@@ -15,10 +15,12 @@ function source(glob) {
     const c = glob[i];
     if (c === "*" && glob[i + 1] === "*") {
       while (glob[i + 1] === "*") i++;
-      if (glob[i + 1] === "/") {
-        i++;
-        out += "(?:[^/]+/)*";
-      } else out += ".*";
+      // `**/**/` is `**/`; written twice, the expression would try every way to split a
+      // path between them, which takes exponential time on a long one.
+      const any = glob[i + 1] === "/" ? "(?:[^/]+/)*" : ".*";
+      if (any !== ".*") i++;
+      if (!out.endsWith("(?:[^/]+/)*") && !out.endsWith(".*")) out += any;
+      else if (any === ".*" && out.endsWith("(?:[^/]+/)*")) out += ".*";
     } else if (c === "*") out += "[^/]*";
     else if (c === "?") out += "[^/]";
     else if (c === "{") {
@@ -38,7 +40,12 @@ function source(glob) {
   return out + ")".repeat(braces);
 }
 
+/** Longest pattern taken; a longer one matches nothing. */
+const LONGEST = 4096;
+const NOTHING = /(?!)/;
+
 function expression(glob) {
+  if (typeof glob !== "string" || glob.length > LONGEST) return NOTHING;
   let found = known.get(glob);
   if (!found) {
     found = new RegExp(`^${source(slashes(glob))}$`, windows ? "is" : "s");

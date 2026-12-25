@@ -11,6 +11,7 @@
 //! their encoding and line endings. File operations then run in the server's order; if
 //! one fails the rest are not made, and the message says so.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use editor::Editor;
@@ -146,7 +147,11 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<Result<Applied, String>> {
-        let ServerEdit { steps, encoding } = edit;
+        let ServerEdit {
+            steps,
+            encoding,
+            confined,
+        } = edit;
         let root = self.root(cx);
         if root.is_none() && steps.iter().any(|s| matches!(s, Step::Op(_))) {
             return Task::ready(Err(
@@ -163,7 +168,9 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let gone = |_| "the window closed".to_string();
             let prepared = cx
-                .background_spawn(async move { prepare(steps, &open_paths, root, encoding) })
+                .background_spawn(
+                    async move { prepare(steps, &open_paths, root, encoding, confined) },
+                )
                 .await?;
             let removed: Vec<PathBuf> = prepared
                 .ops
@@ -275,6 +282,14 @@ impl Workspace {
                         .into_iter()
                         .filter(|(_, _, n)| *n > 0)
                         .filter_map(|(path, mut doc, _)| {
+                            // Read before the user was asked: another program's change
+                            // since then is not overwritten.
+                            if doc.disk_status() != text::DiskStatus::Unchanged {
+                                return Some(format!(
+                                    "{} changed on disk meanwhile; it was left as it is",
+                                    path.display()
+                                ));
+                            }
                             doc.save_to(&path)
                                 .err()
                                 .map(|e| format!("{}: {e:#}", path.display()))
@@ -356,23 +371,51 @@ fn prepare(
     open_paths: &[PathBuf],
     root: Option<PathBuf>,
     encoding: lsp::Encoding,
+    confined: bool,
 ) -> Result<Prepared, String> {
-    let is_open = |path: &Path| open_paths.iter().any(|p| p == path);
+    // A file on another computer is not even looked at: on Windows that alone offers the
+    // user's sign-in to it. Before anything below touches the disk.
+    for path in steps.iter().flat_map(step_paths) {
+        if fileops::is_other_computer(path, root.as_deref()) {
+            return Err(format!("{} is on another computer", path.display()));
+        }
+    }
+    let open_paths: HashSet<&Path> = open_paths.iter().map(PathBuf::as_path).collect();
+    let is_open = |path: &Path| open_paths.contains(path);
     let plan: Plan = lsp::edits::plan(steps, |path| match std::fs::metadata(path) {
         Ok(meta) if meta.is_dir() => Some(Kind::Dir),
         Ok(_) => Some(Kind::File),
         Err(_) if is_open(&text::normalize_path(path)) => Some(Kind::File),
         Err(_) => None,
     })?;
-    if let Some(root) = &root {
-        for op in &plan.ops {
-            let paths: &[&PathBuf] = match op {
-                PlannedOp::Create { path, .. } | PlannedOp::Delete { path, .. } => &[path],
-                PlannedOp::Rename { from, to, .. } => &[from, to],
-            };
-            for path in paths {
-                fileops::check_inside(root, path).map_err(|e| format!("{e:#}"))?;
-            }
+    // Every file this changes on disk, whoever sent the edit (a language server's rename
+    // or code action, or an extension): inside the open folder and outside the folders
+    // that hold code to run or policy (`.git`, `.knurl`, ...). Files open in tabs are the
+    // user's own choice and are changed in the editor, where saving is up to them; an
+    // extension with limits (`confined`) gets the same rule for those too.
+    let rules = (root.as_deref())
+        .map(|root| fileops::Confined::new(&text::normalize_path(root)))
+        .transpose()?;
+    let check = |path: &Path| -> Result<(), String> {
+        let Some(rules) = &rules else {
+            return Err(format!(
+                "it changes {}, which is not open, and no folder is open",
+                path.display()
+            ));
+        };
+        let real = real_path(path);
+        let named = real
+            .to_str()
+            .ok_or_else(|| format!("{} is not valid Unicode", path.display()))?;
+        rules.resolve_for_write(named).map(drop)
+    };
+    for op in &plan.ops {
+        let paths: &[&PathBuf] = match op {
+            PlannedOp::Create { path, .. } | PlannedOp::Delete { path, .. } => &[path],
+            PlannedOp::Rename { from, to, .. } => &[from, to],
+        };
+        for path in paths {
+            check(path)?;
         }
     }
 
@@ -381,8 +424,12 @@ fn prepare(
     for file in plan.edits {
         let path = text::normalize_path(&file.path);
         if is_open(&path) {
+            if confined {
+                check(&path)?;
+            }
             open.push(FileEdit { path, ..file });
         } else {
+            check(&path)?;
             closed.push(on_disk(FileEdit { path, ..file }, encoding)?);
         }
     }
@@ -413,6 +460,39 @@ fn prepare(
         })
         .collect::<Result<Vec<_>, String>>()?;
     Ok(Prepared { open, closed, ops })
+}
+
+/// The paths a step names.
+fn step_paths(step: &Step) -> Vec<&Path> {
+    match step {
+        Step::Edit(file) => vec![file.path.as_path()],
+        Step::Op(
+            lsp::edits::FileOp::Create { path, .. } | lsp::edits::FileOp::Delete { path, .. },
+        ) => {
+            vec![path.as_path()]
+        }
+        Step::Op(lsp::edits::FileOp::Rename { from, to, .. }) => vec![from.as_path(), to.as_path()],
+    }
+}
+
+/// `path` with its existing part resolved on disk (links followed, as Windows spells
+/// it), so it can be compared with the resolved folder; a part that does not exist yet
+/// is kept as named.
+fn real_path(path: &Path) -> PathBuf {
+    let mut existing = path;
+    let mut rest = Vec::new();
+    while existing.symlink_metadata().is_err() {
+        match (existing.file_name(), existing.parent()) {
+            (Some(name), Some(parent)) => {
+                rest.push(name);
+                existing = parent;
+            }
+            _ => return path.to_path_buf(),
+        }
+    }
+    let mut real = text::normalize_path(existing);
+    real.extend(rest.iter().rev());
+    real
 }
 
 /// Reads `file` and applies its edits in memory: the document to save, and how many
@@ -580,7 +660,8 @@ mod tests {
         }))
         .unwrap();
         let steps = lsp::edits::workspace_edit(edit).unwrap();
-        let prepared = prepare(steps, &[], Some(root.clone()), lsp::Encoding::Utf16).unwrap();
+        let prepared =
+            prepare(steps, &[], Some(root.clone()), lsp::Encoding::Utf16, false).unwrap();
         assert!(prepared.open.is_empty());
         let mut done = Vec::new();
         for (path, mut doc, n) in prepared.closed {
@@ -607,8 +688,62 @@ mod tests {
         }))
         .unwrap();
         let steps = lsp::edits::workspace_edit(edit).unwrap();
-        assert!(prepare(steps, &[], Some(root.clone()), lsp::Encoding::Utf16).is_err());
+        assert!(prepare(steps, &[], Some(root.clone()), lsp::Encoding::Utf16, false).is_err());
         assert!(!root.join("first.rs").exists() && !outside.exists());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A rename or code action changes closed files too: they must be inside the open
+    /// folder and outside `.git`, or nothing changes (review finding: these edits skipped
+    /// the folder check).
+    #[test]
+    fn edits_to_closed_files_stay_inside_the_folder_and_out_of_git() {
+        let base = std::env::temp_dir().join(format!("apply-edit-closed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("project");
+        std::fs::create_dir_all(root.join(".git").join("hooks")).unwrap();
+        let root = text::normalize_path(&root);
+        let outside = base.join("outside.rs");
+        let hook = root.join(".git").join("hooks").join("pre-commit");
+        let inside = root.join("lib.rs");
+        for file in [&outside, &hook, &inside] {
+            std::fs::write(file, "a\n").unwrap();
+        }
+        let edit_of = |path: &Path| {
+            let edit: lsp::lsp_types::WorkspaceEdit = serde_json::from_value(serde_json::json!({
+                "changes": { lsp::uri::from_path(path).unwrap().to_string(): [
+                    { "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 1 } }, "newText": "b" }
+                ] }
+            }))
+            .unwrap();
+            lsp::edits::workspace_edit(edit).unwrap()
+        };
+        let prepared = |path: &Path, root: Option<PathBuf>| {
+            prepare(edit_of(path), &[], root, lsp::Encoding::Utf16, false)
+        };
+        assert!(prepared(&outside, Some(root.clone())).is_err());
+        assert!(prepared(&hook, Some(root.clone())).is_err());
+        assert!(prepared(&inside, None).is_err());
+        assert_eq!(
+            prepared(&inside, Some(root.clone())).unwrap().closed.len(),
+            1
+        );
+        // A file open in a tab is the user's own and changes in the editor.
+        let opened = [text::normalize_path(&outside)];
+        let open = |confined| {
+            prepare(
+                edit_of(&outside),
+                &opened,
+                Some(root.clone()),
+                lsp::Encoding::Utf16,
+                confined,
+            )
+        };
+        assert_eq!(open(false).unwrap().open.len(), 1);
+        // Not for an extension with limits: it changes files of the folder only.
+        assert!(open(true).is_err());
+        #[cfg(windows)]
+        assert!(prepared(Path::new(r"\\host\share\a.rs"), Some(root.clone())).is_err());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

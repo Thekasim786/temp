@@ -40,6 +40,8 @@ import tempfile
 import time
 from pathlib import Path
 
+# Its neighbours, also when Python runs with -I.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import editors
 import windows as win
 
@@ -124,7 +126,13 @@ def started(editor, process):
         text = max(logs, key=lambda p: p.stat().st_mtime).read_text(encoding="utf-8")
         found = re.findall(r"_doActivateExtension ([\w.-]+)", text)
         return sorted({name for name in found if not name.startswith("vscode.")})
-    hosts = win.names(win.tree(process.pid)).count("node.exe")
+    names = win.names(win.tree(process.pid))
+    # conhost.exe: Windows gives each host, a console program, one. It is counted.
+    ours = ("knurl.exe", "node.exe", "conhost.exe")
+    others = sorted({name for name in names if name.lower() not in ours})
+    if others:
+        raise SystemExit(f"{editor.name} started {others} as well: the numbers mean nothing")
+    hosts = names.count("node.exe")
     if hosts != editor.hosts:
         raise SystemExit(f"{editor.name}: {hosts} of {editor.hosts} extension programs run")
     return hosts

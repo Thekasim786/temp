@@ -17,7 +17,7 @@ use windows_sys::Win32::System::Threading::{
 
 use super::access::{self, Right};
 use super::inside::{Report, Request};
-use super::project::{NO_PROJECT, Project, SLOTS, Turn};
+use super::project::{self, NO_PROJECT, Project, SLOTS, Turn};
 use super::sys::{Owned, Sid, last_error, wide};
 use super::tools;
 use crate::{Command, End, MAX_TIME, Outcome};
@@ -115,6 +115,14 @@ pub fn run_with(helper: &Path, command: &Command, cancel: &AtomicBool) -> Result
     let output = started.output.recv_timeout(LAST_OUTPUT);
     let report = started.report.recv_timeout(LAST_OUTPUT).unwrap_or_default();
     let mut notes = project.clean(&account);
+    if project.too_large {
+        notes.push(format!(
+            "The project has more than {} folders: .git, .hg, .svn and .knurl folders were \
+             looked for in the {0} nearest to the top and closed to commands; any deeper \
+             down are not.",
+            project::MAX_FOLDERS
+        ));
+    }
     drop(turn);
     if output.is_err() {
         notes.push("The end of the output was not received.".into());

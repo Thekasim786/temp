@@ -229,9 +229,11 @@ impl<T: Tools, W: Write + Send + 'static> Server<T, W> {
             }
         };
         let Some(id) = id else {
+            // The call keeps its place until its thread ends, so that cancelling and asking
+            // again can't start threads without limit, nor reuse its id meanwhile.
             if method == "notifications/cancelled"
                 && let Some(id) = params.get("requestId")
-                && let Some(cancel) = lock(&self.calls).remove(&id.to_string())
+                && let Some(cancel) = lock(&self.calls).get(&id.to_string())
             {
                 cancel.cancel();
             }
@@ -338,8 +340,9 @@ impl<T: Tools, W: Write + Send + 'static> Server<T, W> {
                     Ok(text) => (text, false),
                     Err(why) => (why, true),
                 };
-                // One that was cancelled is not in there any more, and gets no answer.
-                if lock(&calls).remove(&key).is_none() {
+                // Its place is given back now; one that was cancelled gets no answer.
+                let cancelled = lock(&calls).remove(&key).is_none_or(|c| c.is_cancelled());
+                if cancelled {
                     return;
                 }
                 let result = json!({
@@ -553,9 +556,24 @@ mod tests {
         client.say(
             r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":0}}"#,
         );
+        // Its place comes free once its thread has ended, which takes a moment: until
+        // then the server is still full (review finding: it freed the place at once).
         let say = modern(json!({ "name": "say", "arguments": { "text": "now" } }));
-        let answer = client.ask(100, "tools/call", say);
+        let answer = (100..200)
+            .map(|id| {
+                std::thread::sleep(Duration::from_millis(20));
+                client.ask(id, "tools/call", say.clone())
+            })
+            .find(|answer| answer.get("result").is_some())
+            .expect("the place came free");
         assert_eq!(answer["result"]["content"][0]["text"], "now");
+        // A call with the id of one still at work is refused, not mixed up with it.
+        client.say(&wait(1));
+        let same = client.hear();
+        assert_eq!(
+            (&same["id"], same["error"]["code"].as_i64()),
+            (&json!(1), Some(INVALID_REQUEST))
+        );
         // At the end of the input the rest is cancelled too, and the server ends.
         drop(client.to);
         let left = std::iter::from_fn(|| read_line_message(&mut client.from).unwrap()).count();

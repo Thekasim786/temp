@@ -397,7 +397,11 @@ impl Workspace {
                 }
             };
             let fallback = fallback.map(Choice::One);
-            let choice = if pick {
+            // The one chosen last was renamed or removed: the user picks again rather than
+            // a different configuration starting by surprise.
+            let at = (chosen.as_deref()).map(|name| choices.iter().position(|c| c.name() == name));
+            let stale = matches!(at, Some(None)) && !choices.is_empty();
+            let choice = if pick || stale {
                 if let Some(f) = fallback.filter(|f| !choices.iter().any(|c| c.name() == f.name()))
                 {
                     choices.push(f);
@@ -417,11 +421,10 @@ impl Workspace {
                 });
                 choice
             } else {
-                let at = chosen.and_then(|name| choices.iter().position(|c| c.name() == name));
                 let choice = if choices.is_empty() {
                     fallback
                 } else {
-                    Some(choices.swap_remove(at.unwrap_or(0)))
+                    Some(choices.swap_remove(at.flatten().unwrap_or(0)))
                 };
                 let Some(choice) = choice else {
                     this.update_in(cx, |this, window, cx| {

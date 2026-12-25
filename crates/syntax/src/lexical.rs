@@ -419,14 +419,55 @@ pub(crate) struct Lexer {
 /// a block comment, or of a string after those.
 type Open = u8;
 
-/// What each line starts in, as far as known. The first line starts in nothing.
+/// What each line starts in. The first line starts in nothing.
 #[derive(Default)]
-pub(crate) struct LineStates(RefCell<Vec<Open>>);
+pub(crate) struct LineStates(RefCell<States>);
+
+/// `starts[..known]` are certain. After an edit, those below the changed lines are what
+/// they were before it: once the scan finds a line below the edit starting as it did, the
+/// rest is the same too, and is not scanned again. So typing at the top of a long file
+/// shown also near its end scans a few lines, not the file.
+#[derive(Default)]
+struct States {
+    starts: Vec<Open>,
+    known: usize,
+    /// The last changed line: a match after it proves the rest.
+    changed_to: usize,
+}
+
+/// A line whose start is not known (one the edit made): never what a scan finds.
+const UNKNOWN: Open = Open::MAX;
 
 impl LineStates {
-    /// The text changed at `line`: what the lines after it start in is not known.
+    /// What the lines after `line` start in is not known, nor guessed: the text may be
+    /// another one altogether.
     pub(crate) fn changed_at(&self, line: usize) {
-        self.0.borrow_mut().truncate(line + 1);
+        let mut states = self.0.borrow_mut();
+        let keep = (line + 1).min(states.known);
+        states.starts.truncate(keep);
+        states.known = keep;
+    }
+
+    /// Lines `start..=old_end` became `start..=new_end`. The starts below them move along,
+    /// kept to be confirmed. With an earlier edit not confirmed yet, they are dropped.
+    pub(crate) fn changed(&self, start: usize, old_end: usize, new_end: usize) {
+        let mut states = self.0.borrow_mut();
+        let unconfirmed = states.known < states.starts.len();
+        let States {
+            starts,
+            known,
+            changed_to,
+        } = &mut *states;
+        if unconfirmed || start + 1 >= starts.len() {
+            starts.truncate((start + 1).min(*known));
+            *known = starts.len();
+            *changed_to = new_end;
+            return;
+        }
+        let old = (start + 1)..(old_end + 1).min(starts.len());
+        starts.splice(old, std::iter::repeat_n(UNKNOWN, new_end - start));
+        *known = start + 1;
+        *changed_to = new_end;
     }
 }
 
@@ -453,13 +494,19 @@ impl Lexer {
         let first = rope.byte_to_line(range.start.min(len));
         let last = rope.byte_to_line(range.end.min(len));
         let mut states = states.0.borrow_mut();
-        if states.is_empty() {
-            states.push(0);
+        let States {
+            starts,
+            known,
+            changed_to,
+        } = &mut *states;
+        if starts.is_empty() {
+            starts.push(0);
+            *known = 1;
         }
         let mut text = String::new();
         let mut out = Vec::new();
         // From the last line whose start is known.
-        for line in (states.len() - 1).min(first)..=last {
+        for line in (*known - 1).min(first)..=last {
             text.clear();
             let slice = rope.line(line);
             let mut left = MAX_LINE_BYTES;
@@ -475,16 +522,23 @@ impl Lexer {
             let start = rope.line_to_byte(line);
             let end = self.line(
                 text.trim_end_matches('\n'),
-                states[line],
+                starts[line],
                 |span, capture| {
                     if wanted {
                         out.push((start + span.start..start + span.end, capture));
                     }
                 },
             );
-            match states.get_mut(line + 1) {
-                Some(next) => *next = end,
-                None => states.push(end),
+            let next = line + 1;
+            if next >= *known && line >= *changed_to && starts.get(next) == Some(&end) {
+                // Below the edit, a line starts as it did: so do all after it.
+                *known = starts.len();
+            } else {
+                match starts.get_mut(next) {
+                    Some(start) => *start = end,
+                    None => starts.push(end),
+                }
+                *known = (*known).max(next + 1);
             }
         }
         out
@@ -693,6 +747,84 @@ mod tests {
             lexer
                 .highlights(&rope, end - 2..end - 1, &states)
                 .is_empty()
+        );
+    }
+
+    /// An edit near the top, with lines shown near the end: once a line below the edit
+    /// starts as before, the rest is not scanned again, and what an edit does change below
+    /// it still shows.
+    #[test]
+    fn lines_below_an_edit_are_confirmed_not_scanned_again() {
+        let lexer = Lexer::new(&SOLIDITY);
+        let mut rope = Rope::from_str(&format!("a\n{}/* c */\n", "x\n".repeat(5000)));
+        let states = LineStates::default();
+        let end = rope.len_bytes();
+        let tail = end - 8..end - 1;
+        assert_eq!(
+            lexer.highlights(&rope, tail.clone(), &states),
+            [(tail.clone(), COMMENT)]
+        );
+        // A new line at the top: lines move down by one, and are confirmed at once.
+        rope.insert(1, "\nb");
+        states.changed(0, 0, 1);
+        lexer.highlights(&rope, 0..4, &states);
+        assert_eq!(states.0.borrow().known, states.0.borrow().starts.len());
+        let end = rope.len_bytes();
+        let tail = end - 8..end - 1;
+        assert_eq!(
+            lexer.highlights(&rope, tail.clone(), &states),
+            [(tail, COMMENT)]
+        );
+        // An edit that does change what is below: an open comment at the top.
+        rope.insert(0, "/*");
+        states.changed(0, 0, 0);
+        lexer.highlights(&rope, 0..4, &states);
+        assert!(states.0.borrow().known < states.0.borrow().starts.len());
+        let end = rope.len_bytes();
+        let last_x = rope.line_to_byte(5001);
+        assert_eq!(
+            lexer.highlights(&rope, last_x..last_x + 1, &states),
+            [(last_x..last_x + 1, COMMENT)]
+        );
+        assert!(end > last_x);
+        // Lines removed: `x` lines 2..=4 joined into line 2.
+        let from = rope.line_to_byte(2);
+        let to = rope.line_to_byte(5);
+        rope.remove(rope.byte_to_char(from)..rope.byte_to_char(to));
+        states.changed(2, 5, 2);
+        let fresh = LineStates::default();
+        let end = rope.len_bytes();
+        assert_eq!(
+            lexer.highlights(&rope, 0..end, &states),
+            lexer.highlights(&rope, 0..end, &fresh)
+        );
+    }
+
+    #[test]
+    fn two_views_see_a_comment_opened_far_above() {
+        let lexer = Lexer::new(&PASCAL);
+        let mut text = String::from("program Test;\n{ a comment }\nbegin\n");
+        for i in 0..3000 {
+            text.push_str(&format!("  x := {i}; // line\n"));
+        }
+        text.push_str("{ last comment }\nend.\n");
+        let mut rope = Rope::from_str(&text);
+        let states = LineStates::default();
+        let top = |rope: &Rope| 0..rope.line_to_byte(40);
+        let tail = |rope: &Rope| rope.line_to_byte(2980)..rope.line_to_byte(3003);
+        lexer.highlights(&rope, top(&rope), &states);
+        lexer.highlights(&rope, tail(&rope), &states);
+        let at = rope.line_to_byte(3) + 2;
+        rope.insert(rope.byte_to_char(at), "{");
+        states.changed(3, 3, 3);
+        lexer.highlights(&rope, top(&rope), &states);
+        let spans = lexer.highlights(&rope, tail(&rope), &states);
+        let fresh = lexer.highlights(&rope, tail(&rope), &LineStates::default());
+        assert_eq!(spans, fresh);
+        assert!(
+            spans.iter().all(|(_, c)| *c == COMMENT),
+            "{:?}",
+            &spans[..3]
         );
     }
 

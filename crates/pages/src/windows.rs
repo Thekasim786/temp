@@ -8,10 +8,10 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Condvar, Mutex, Once};
+use std::sync::{Arc, Condvar, Mutex, Once, PoisonError};
 use std::time::{Duration, Instant};
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
@@ -222,6 +222,8 @@ struct Inner {
     engine: Rc<Engine>,
     view: RefCell<Option<View>>,
     content: RefCell<Content>,
+    /// The folders of `content`, for the reader of its files: made once for each content.
+    folders: RefCell<Folders>,
     state: RefCell<Option<String>>,
     look: RefCell<Look>,
     /// The document shown now, and whether its scripts run already.
@@ -311,6 +313,7 @@ impl Page {
             undo: options.undo,
             owner,
             view: RefCell::default(),
+            folders: RefCell::new(folders_of(&options.content)),
             content: RefCell::new(options.content),
             state: RefCell::new(options.state),
             look: RefCell::new(options.look),
@@ -357,6 +360,7 @@ impl Page {
 
     /// Shows other content, from the start.
     pub fn load(&self, content: Content) {
+        *self.inner.folders.borrow_mut() = folders_of(&content);
         *self.inner.content.borrow_mut() = content;
         self.inner.waiting.borrow_mut().clear();
         if let Err(err) = self.inner.load() {
@@ -736,6 +740,14 @@ impl Inner {
             )?;
             core.add_WebMessageReceived(
                 &on!(WebMessageReceivedEventHandler, |this, args| {
+                    // Only the document shown now is heard. The web view sends this event for
+                    // the top document alone; checking where it came from is the second lock,
+                    // should a frame of another site (or a document being left) reach it.
+                    let source = string(|out| args.Source(out))?;
+                    let shown = this.number.get();
+                    if this.site.target(&source) != Target::Document(shown) {
+                        return Ok(());
+                    }
                     // Not one of ours: only a page's own bridge can say something else.
                     let Ok(message) = string(|out| args.TryGetWebMessageAsString(out)) else {
                         return Ok(());
@@ -1018,8 +1030,7 @@ impl Inner {
                     let deferral = args.GetDeferral()?;
                     let reading = Reading { args, deferral };
                     self.reading.borrow_mut().insert(id, reading);
-                    let content = self.content.borrow();
-                    let folders = Arc::new((content.roots.clone(), content.within.clone()));
+                    let folders = self.folders.borrow().clone();
                     self.read_file(Wanted { id, path, folders });
                     Ok(())
                 }
@@ -1218,7 +1229,10 @@ fn read_files(receiver: &Receiver<Wanted>, shared: &Shared, window: isize) {
     let (shelf, room) = &**shared;
     let mut known: Option<(Folders, Roots)> = None;
     for Wanted { id, path, folders } in receiver {
-        if known.as_ref().is_none_or(|(named, _)| *named != folders) {
+        if known
+            .as_ref()
+            .is_none_or(|(named, _)| !Arc::ptr_eq(named, &folders))
+        {
             known = Some((folders.clone(), Roots::new(&folders.0, &folders.1)));
         }
         let mut found = known.as_ref().and_then(|(_, roots)| roots.find(&path));
@@ -1238,33 +1252,31 @@ fn read_files(receiver: &Receiver<Wanted>, shared: &Shared, window: isize) {
         let found = match found.zip(size) {
             None => Found::Missing,
             Some((path, size)) => {
-                // Room for it first: the editor takes what was read on its own thread.
-                let Ok(shelf) = shelf.lock() else {
-                    return;
-                };
+                // Room for it first: the editor takes what was read on its own thread. The
+                // shelf holds counts only, still right after a panic elsewhere.
+                let shelf = shelf.lock().unwrap_or_else(PoisonError::into_inner);
                 let full = |shelf: &mut Shelf| {
                     !shelf.closed
                         && shelf.bytes > 0
                         && shelf.bytes as u64 + size > limits::READ_AHEAD
                 };
-                let Ok(mut shelf) = room.wait_while(shelf, full) else {
-                    return;
-                };
+                let mut shelf =
+                    (room.wait_while(shelf, full)).unwrap_or_else(PoisonError::into_inner);
                 if shelf.closed {
                     return;
                 }
                 if shelf.served.take(size, Instant::now()) {
                     drop(shelf);
-                    read_at_most(&path, limits::FILE).map_or(Found::Missing, Found::Bytes)
+                    let roots = known.as_ref().map(|(_, roots)| roots);
+                    (roots.and_then(|roots| read_inside(&path, roots, limits::FILE)))
+                        .map_or(Found::Missing, Found::Bytes)
                 } else {
                     Found::TooMuch
                 }
             }
         };
         let kind = kind_of(&path);
-        let Ok(mut shelf) = shelf.lock() else {
-            return;
-        };
+        let mut shelf = shelf.lock().unwrap_or_else(PoisonError::into_inner);
         if shelf.closed {
             return;
         }
@@ -1278,13 +1290,49 @@ fn read_files(receiver: &Receiver<Wanted>, shared: &Shared, window: isize) {
     }
 }
 
-/// The file at `path`, if it has no more than `most` bytes (also if it grew meanwhile).
-fn read_at_most(path: &std::path::Path, most: u64) -> Option<Vec<u8>> {
+fn folders_of(content: &Content) -> Folders {
+    Arc::new((content.roots.clone(), content.within.clone()))
+}
+
+/// The file at `path`, if it has no more than `most` bytes (also if it grew meanwhile) and
+/// is in `roots` once it is open: a folder swapped for a link since it was found is caught.
+fn read_inside(path: &Path, roots: &Roots, most: u64) -> Option<Vec<u8>> {
     use std::io::Read as _;
-    let mut bytes = Vec::new();
     let file = std::fs::File::open(path).ok()?;
+    if !final_path(&file).is_some_and(|real| roots.holds(&real)) {
+        return None;
+    }
+    let mut bytes = Vec::new();
     file.take(most + 1).read_to_end(&mut bytes).ok()?;
     (bytes.len() as u64 <= most).then_some(bytes)
+}
+
+/// Where an open file is, every link followed, as [`std::fs::canonicalize`] says it.
+fn final_path(file: &std::fs::File) -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt as _;
+    use std::os::windows::io::AsRawHandle as _;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{FILE_NAME_NORMALIZED, GetFinalPathNameByHandleW};
+    let mut name = vec![0u16; 512];
+    // Twice at most: then with the room it asked for (no path is longer than 32,767).
+    for _ in 0..2 {
+        // Safety: the handle is open while `file` lives; the length is that of the buffer.
+        let length = unsafe {
+            GetFinalPathNameByHandleW(
+                HANDLE(file.as_raw_handle()),
+                &mut name,
+                FILE_NAME_NORMALIZED,
+            )
+        } as usize;
+        match length {
+            0 => return None,
+            n if n < name.len() => {
+                return Some(std::ffi::OsString::from_wide(&name[..n]).into());
+            }
+            n => name.resize(n.min(32_768), 0),
+        }
+    }
+    None
 }
 
 /// A mark nobody can guess: 128 random bits, as hex.
@@ -1465,6 +1513,31 @@ unsafe extern "system" fn on_message(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_is_read_only_if_it_is_inside_once_open() {
+        let dir = std::env::temp_dir().join(format!("pages-open-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("in/sub")).unwrap();
+        std::fs::create_dir_all(dir.join("out")).unwrap();
+        std::fs::write(dir.join("in/sub/a.js"), "in").unwrap();
+        std::fs::write(dir.join("out/a.js"), "out").unwrap();
+        let roots = Roots::new(&[dir.join("in")], std::slice::from_ref(&dir));
+        let found = roots.find(&dir.join("in/sub/a.js")).unwrap();
+        assert_eq!(read_inside(&found, &roots, 10).as_deref(), Some(&b"in"[..]));
+        assert_eq!(read_inside(&found, &roots, 1), None, "too large");
+        // The folder is swapped for a junction out after it was found.
+        std::fs::remove_dir_all(dir.join("in/sub")).unwrap();
+        let made = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .args([&dir.join("in").join("sub"), &dir.join("out")])
+            .output()
+            .unwrap();
+        assert!(made.status.success());
+        assert!(found.is_file());
+        assert_eq!(read_inside(&found, &roots, 10), None);
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn a_page_keeps_the_keyboard_only_when_it_was_given() {

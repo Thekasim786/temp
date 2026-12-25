@@ -98,7 +98,7 @@ if (-not $SkipBuild) {
     $flags = $env:RUSTFLAGS
     $env:RUSTFLAGS = "$flags -C target-feature=+crt-static".Trim()
     try {
-        & cargo build --release --locked -p Knurl -p agent-cli -p run-helper -p plugin-host -p sandbox
+        & cargo build --release --locked -p knurl -p agent-cli -p run-helper -p plugin-host -p sandbox
         if ($LASTEXITCODE -ne 0) { Fail 'cargo build failed.' }
     } finally {
         $env:RUSTFLAGS = $flags

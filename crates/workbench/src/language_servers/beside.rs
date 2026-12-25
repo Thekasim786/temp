@@ -358,7 +358,7 @@ impl LanguageServers {
         };
         let _ = client.respond(request, Ok(Value::Null));
         // Only after the user chose "Show documentation".
-        if method == "eslint/openDoc" && server.acting > 0 {
+        if method == "eslint/openDoc" && server.acting.now() {
             if let Some(page) = params["url"].as_str().filter(|u| is_web_page(u)) {
                 cx.open_url(page);
             }

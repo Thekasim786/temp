@@ -127,6 +127,11 @@ impl Roots {
         (self.missing.iter()).any(|folder| starts_with(path, folder))
     }
 
+    /// Whether `real`, a path with every link followed, is inside the folders.
+    pub fn holds(&self, real: &Path) -> bool {
+        (self.folders.iter()).any(|(_, folder)| real.starts_with(folder))
+    }
+
     /// Where the file at `path` really is, if that is inside the folders. A path outside is
     /// not even looked at: on Windows that alone can send the user's name to another
     /// computer (`\\host\share`). Disk I/O.
@@ -136,8 +141,7 @@ impl Roots {
         }
         // Links followed.
         let real = path.canonicalize().ok()?;
-        let inside = (self.folders.iter()).any(|(_, folder)| real.starts_with(folder));
-        (inside && real.is_file()).then_some(real)
+        (self.holds(&real) && real.is_file()).then_some(real)
     }
 }
 

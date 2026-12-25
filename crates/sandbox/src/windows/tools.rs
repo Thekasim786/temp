@@ -59,7 +59,7 @@ fn parts(folder: &Path) -> Vec<PathBuf> {
     parts.filter(|part| part.is_dir()).collect()
 }
 
-/// The first thing in `folder` that looks like a secret, near its top.
+/// The first thing in `folder` that looks like a secret, the nearest to the top first.
 fn secret(folder: &Path) -> Option<PathBuf> {
     let mut found = None;
     walk(folder, &mut |entry| {

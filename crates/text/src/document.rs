@@ -330,14 +330,27 @@ pub fn encode_text(
 
 /// A new file next to the one called `name`. No two writes share one, even of the same file
 /// at the same moment, and nothing that is there is written to: it may be a link.
-fn temporary_beside(dir: &Path, name: &str) -> io::Result<(PathBuf, File)> {
+/// `private`: readable by the user alone (on Unix), for a file whose own permissions are
+/// applied afterwards.
+fn temporary_beside(dir: &Path, name: &str, private: bool) -> io::Result<(PathBuf, File)> {
     static COUNT: AtomicU64 = AtomicU64::new(0);
     let mut tries = 0;
     loop {
         let count = COUNT.fetch_add(1, Ordering::Relaxed);
         let process = std::process::id();
         let path = dir.join(format!(".{name}.knurl-{process}-{count}.tmp"));
-        match File::options().write(true).create_new(true).open(&path) {
+        let mut options = File::options();
+        options.write(true).create_new(true);
+        // Only the user can read it until it gets the original's permissions: a private
+        // file's new text is never readable by others in between.
+        #[cfg(unix)]
+        if private {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.mode(0o600);
+        }
+        #[cfg(not(unix))]
+        let _ = private; // Windows gives a new file the folder's permissions.
+        match options.open(&path) {
             Ok(file) => return Ok((path, file)),
             // Left behind by a process with this number that was ended while it wrote.
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists && tries < 100 => tries += 1,
@@ -393,6 +406,18 @@ fn is_held_open(err: &io::Error) -> bool {
     cfg!(windows) && matches!(err.raw_os_error(), Some(5 | 32))
 }
 
+/// The bytes of the file at `path`, if it has at most `most`: `None` if it has more,
+/// whatever its size said a moment before (it can grow meanwhile). Reads at most one byte
+/// past the limit.
+pub fn read_at_most(path: &Path, most: u64) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(most.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= most).then_some(bytes))
+}
+
 /// Replaces the content of `path` in one step: whoever reads it gets the old or the new
 /// one, also after a crash.
 pub fn write_atomically(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
@@ -407,7 +432,8 @@ pub fn write_atomically(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
         Some(dir) if !dir.as_os_str().is_empty() => dir,
         _ => Path::new("."),
     };
-    let (temp, mut file) = temporary_beside(dir, &name.to_string_lossy())?;
+    let exists = target.symlink_metadata().is_ok();
+    let (temp, mut file) = temporary_beside(dir, &name.to_string_lossy(), exists)?;
 
     let result = (|| -> io::Result<()> {
         file.write_all(bytes)?;
@@ -565,6 +591,30 @@ mod tests {
         let written = fs::read(&path).unwrap();
         let _ = fs::remove_dir_all(&dir);
         (doc, written)
+    }
+
+    /// A saved file keeps its permissions, and its new text is never in a file others
+    /// can read meanwhile (review finding: the file beside it had the default ones).
+    #[cfg(unix)]
+    #[test]
+    fn a_private_file_stays_private_when_saved() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = temp_dir("private");
+        let path = dir.join("secret.txt");
+        fs::write(&path, b"old").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let (temp, _) = temporary_beside(&dir, "secret.txt", true).unwrap();
+        assert_eq!(
+            fs::metadata(&temp).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let _ = fs::remove_file(&temp);
+        write_atomically(&path, b"new").unwrap();
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

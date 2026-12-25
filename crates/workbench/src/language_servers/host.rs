@@ -22,7 +22,6 @@ use std::time::Duration;
 use editor::{Decoration, Look, SignatureTriggers};
 use extensions::programs::{self, CONTAINS, RUN_TASK, STARTED, one_line};
 use extensions::{Access, NodeLimits};
-use fileops::Confined;
 use futures::channel::oneshot;
 use futures::future::{Either, select};
 use gpui::{AppContext as _, Context, EntityId, Hsla, SharedString, Task};
@@ -571,22 +570,21 @@ pub(crate) fn told_settings(settings: &Map<String, Value>) -> Value {
     Value::Object(told.map(|(k, v)| (k.clone(), v.clone())).collect())
 }
 
-/// Whether an extension with limits may make this change: only in the project, links
-/// followed, never in Git's own files (some of them run), and unless the user started it
-/// only in open files. The same rules as for an agent's files.
+/// Whether an extension with limits may make this change, by what it is: unless the user
+/// started it, it edits only files open in the editor, and creates, renames and deletes
+/// nothing. Where the files are (inside the open folder, links followed, never in `.git`
+/// or `.knurl`) is checked on disk off the UI thread when the edit is prepared, as for
+/// every edit (`ServerEdit::confined`). Touches no disk.
 fn may_change(steps: &[Step], root: &Path, acting: bool, is_open: impl Fn(&Path) -> bool) -> bool {
-    let Ok(rules) = Confined::new(root) else {
-        return false;
-    };
-    let inside =
-        |path: &Path| (path.to_str()).is_some_and(|path| rules.resolve_for_write(path).is_ok());
+    // A file on another computer is not looked at, not even to refuse it later.
+    let here = |path: &Path| !fileops::is_other_computer(path, Some(root));
     steps.iter().all(|step| match step {
-        Step::Edit(file) => (acting || is_open(&file.path)) && inside(&file.path),
+        Step::Edit(file) => (acting || is_open(&file.path)) && here(&file.path),
         Step::Op(op) => {
             acting
                 && match op {
-                    FileOp::Create { path, .. } | FileOp::Delete { path, .. } => inside(path),
-                    FileOp::Rename { from, to, .. } => inside(from) && inside(to),
+                    FileOp::Create { path, .. } | FileOp::Delete { path, .. } => here(path),
+                    FileOp::Rename { from, to, .. } => here(from) && here(to),
                 }
         }
     })
@@ -887,6 +885,11 @@ impl LanguageServers {
 
     pub(super) fn is_host(&self, id: u64) -> bool {
         self.host_access(id).is_some()
+    }
+
+    /// Whether server `id` is a host of extensions with limits.
+    pub(crate) fn is_limited_host(&self, id: u64) -> bool {
+        self.host_access(id) == Some(Access::Limited)
     }
 
     pub(crate) fn host_access(&self, id: u64) -> Option<Access> {
@@ -1305,19 +1308,16 @@ impl LanguageServers {
             let request = this
                 .update(cx, |this, _| {
                     let client = running(this)?;
-                    this.server_mut(id)?.acting += usize::from(acting);
-                    Some(client.request_raw::<Value>(method, params))
+                    let server = this.server_mut(id)?;
+                    let acting = acting.then(|| server.acting.begin());
+                    Some((client.request_raw::<Value>(method, params), acting))
                 })
                 .ok()
                 .flatten()
                 .ok_or("extensions stopped")?;
+            // Held until the answer, or until whoever asked gives up and drops this.
+            let (request, _acting) = request;
             let result = request.await;
-            this.update(cx, |this, _| {
-                if let Some(server) = this.server_mut(id) {
-                    server.acting = server.acting.saturating_sub(usize::from(acting));
-                }
-            })
-            .ok();
             result.map_err(|err| one_line(&err.to_string(), 300))
         })
     }
@@ -1412,7 +1412,7 @@ impl LanguageServers {
             }
             "showOutput" => {
                 // Out of the blue it would take the user's place away.
-                if self.server(id).is_some_and(|server| server.acting > 0) {
+                if self.server(id).is_some_and(|server| server.acting.now()) {
                     let name = params["channel"].as_str().unwrap_or_default();
                     cx.emit(ShowChannel(Output::channel_of(name)));
                 }
@@ -1629,7 +1629,7 @@ impl LanguageServers {
         cx.emit(HostRequest {
             host: id,
             access: program.access,
-            acting: server.acting > 0,
+            acting: server.acting.now(),
             ask,
             reply: Rc::new(reply),
         });
@@ -1642,7 +1642,7 @@ impl LanguageServers {
             return None;
         }
         let open = |path: &Path| self.by_path.contains_key(path);
-        (!may_change(steps, &server.root, server.acting > 0, open)).then_some(
+        (!may_change(steps, &server.root, server.acting.now(), open)).then_some(
             "extensions with limits change files of the open folder, and by themselves only \
              ones open in the editor",
         )
@@ -1827,7 +1827,6 @@ mod tests {
     #[test]
     fn limited_extensions_change_little() {
         let root = std::env::temp_dir().join(format!("may-change-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
         let root = root.as_path();
         let edit = |path: &str| {
             Step::Edit(FileEdit {
@@ -1841,9 +1840,6 @@ mod tests {
         assert!(may(edit("open.txt"), false));
         assert!(!may(edit("closed.txt"), false));
         assert!(may(edit("closed.txt"), true));
-        assert!(!may(edit("../other/open.txt"), true));
-        assert!(!may(edit(".git/hooks/pre-commit"), true));
-        assert!(!may(edit("sub/.GIT/config"), true));
         let delete = |path: &str| {
             Step::Op(FileOp::Delete {
                 path: root.join(path),
@@ -1853,10 +1849,19 @@ mod tests {
         };
         assert!(!may(delete("open.txt"), false));
         assert!(may(delete("open.txt"), true));
-        assert!(!may(delete("../x"), true));
-        std::fs::remove_dir_all(root).unwrap();
-        // A folder that can't be looked at: nothing is allowed.
-        assert!(!may(edit("open.txt"), true));
+        // Where the files are is checked when the edit is prepared (apply_edit's tests);
+        // a file on another computer is refused here already, without looking.
+        #[cfg(windows)]
+        {
+            let far = |path: &str| {
+                Step::Edit(FileEdit {
+                    path: PathBuf::from(path),
+                    version: None,
+                    edits: Vec::new(),
+                })
+            };
+            assert!(!may(far(r"\\host\share\open.txt"), true));
+        }
     }
 
     #[test]

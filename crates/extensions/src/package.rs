@@ -44,6 +44,11 @@ impl Package {
         }
         let archive =
             ZipArchive::new(BufReader::new(file)).context("this is not a .vsix extension")?;
+        // Every entry is looked at to unpack it: far more than any extension has is refused
+        // here, not walked through.
+        if archive.len() > MAX_ENTRIES {
+            bail!("it has more than {MAX_ENTRIES} entries, more than an extension has");
+        }
         Ok(Self {
             archive,
             largest: MAX_FILE_BYTES,
@@ -105,6 +110,8 @@ impl Package {
 
 /// Most files unpacked from one package.
 const MAX_UNPACKED: usize = 20_000;
+/// Most entries a package may have, files it is not unpacked for included.
+const MAX_ENTRIES: usize = 100_000;
 
 impl Package {
     pub fn has(&self, path: &str) -> bool {

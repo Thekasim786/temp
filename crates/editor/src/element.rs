@@ -1049,7 +1049,9 @@ impl gpui::Element for EditorElement {
                 .and_then(|at| guides::active(&levels, at));
             let deepest = levels.iter().copied().max().unwrap_or(0);
             // One quad for a guide's whole length, not one for each row.
-            for level in 0..deepest.min(visible_cols + scroll.x as usize) {
+            // Levels, not columns: a guide at level `l` sits at column `l * size_of_level`.
+            let last_column = visible_cols + scroll.x as usize;
+            for level in 0..deepest.min(last_column.div_ceil(size_of_level.max(1))) {
                 let x = px(text_x0 + (level * size_of_level) as f32 * char_width);
                 let mut row = 0;
                 while row < levels.len() {

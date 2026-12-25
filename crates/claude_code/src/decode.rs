@@ -628,14 +628,20 @@ impl Decoder {
                 s.get("type").and_then(Value::as_str) == Some("setMode")
                     && s.get("mode").and_then(Value::as_str) == Some("acceptEdits")
             });
-            let name = if accepts_edits {
-                "Allow, and accept edits for this session"
+            let mut name = if accepts_edits {
+                "Allow, and accept edits for this session".to_owned()
             } else {
-                "Allow for this session"
+                "Allow for this session".to_owned()
             };
+            // What else it allows is said on the button: the user sees what they agree to.
+            let granted = granted(&suggestions);
+            if !granted.is_empty() {
+                name.push_str(": ");
+                name.push_str(&granted);
+            }
             options.push(option(
                 ALLOW_FOR_SESSION,
-                name,
+                &name,
                 PermissionOptionKind::AllowAlways,
             ));
         }
@@ -658,6 +664,44 @@ impl Decoder {
             input: input.clone(),
             suggestions,
         })
+    }
+}
+
+/// What suggestions allow, in words: rules (`Bash(npm test:*)`) and folders. The mode
+/// they set is named by the button itself. Cut to fit on it.
+fn granted(suggestions: &[Value]) -> String {
+    const MAX_SHOWN: usize = 200;
+    let mut parts: Vec<String> = Vec::new();
+    for suggestion in suggestions {
+        match suggestion.get("type").and_then(Value::as_str) {
+            Some("addRules" | "replaceRules") => {
+                let rules = suggestion.get("rules").and_then(Value::as_array);
+                for rule in rules.into_iter().flatten() {
+                    let Some(tool) = rule.get("toolName").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    parts.push(match rule.get("ruleContent").and_then(Value::as_str) {
+                        Some(content) => format!("{tool}({content})"),
+                        None => format!("every {tool}"),
+                    });
+                }
+            }
+            Some("addDirectories") => {
+                let folders = suggestion.get("directories").and_then(Value::as_array);
+                for folder in folders.into_iter().flatten().filter_map(Value::as_str) {
+                    parts.push(format!("the folder {folder}"));
+                }
+            }
+            _ => {}
+        }
+    }
+    // One line; the panel cleans what it shows of option names further.
+    let text: String = (parts.join(", ").chars())
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    match tools::cut(&text, MAX_SHOWN) {
+        shown if shown.len() < text.len() => format!("{shown}…"),
+        shown => shown.to_owned(),
     }
 }
 
@@ -980,6 +1024,25 @@ mod tests {
         let ids: Vec<_> = options.iter().map(|o| o.option_id.as_str()).collect();
         assert_eq!(ids, [ALLOW, ALLOW_FOR_SESSION, DENY]);
         assert_eq!(options[1].name, "Allow, and accept edits for this session");
+    }
+
+    /// The button says what else it allows (review finding: rules were granted unseen).
+    #[test]
+    fn allowing_for_the_session_names_what_it_allows() {
+        let suggestions = [
+            json!({ "type": "addRules", "behavior": "allow",
+                    "rules": [{ "toolName": "Bash", "ruleContent": "npm test:*" }, { "toolName": "WebFetch" }] }),
+            json!({ "type": "addDirectories", "directories": ["/tmp/x\ny"] }),
+            json!({ "type": "setMode", "mode": "acceptEdits" }),
+        ];
+        assert_eq!(
+            granted(&suggestions),
+            "Bash(npm test:*), every WebFetch, the folder /tmp/x y"
+        );
+        let many = [json!({ "type": "addRules",
+            "rules": vec![json!({ "toolName": "Bash", "ruleContent": "x".repeat(50) }); 10] })];
+        assert!(granted(&many).ends_with('…') && granted(&many).len() < 220);
+        assert_eq!(granted(&[]), "");
     }
 
     #[test]

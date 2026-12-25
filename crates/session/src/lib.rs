@@ -135,7 +135,7 @@ impl Store {
                 for home in [Some(home), no_folder].into_iter().flatten() {
                     store.take_over_free_slots(&home, &mut restored.problems);
                 }
-                restored.session = store.read_session();
+                restored.session = store.read_session(&mut restored.problems);
                 store.read_backups(&mut restored);
                 store.drop_missing_files(&mut restored.session);
             }
@@ -181,16 +181,31 @@ impl Store {
         }
     }
 
-    fn read_session(&self) -> Session {
+    fn read_session(&self, problems: &mut Vec<String>) -> Session {
         // Only tabs are lost with a damaged file; the backups are read without it.
-        let read = || -> anyhow::Result<Session> {
-            let mut bytes = Vec::new();
-            File::open(self.dir.join(SESSION_FILE))?
-                .take(MAX_SESSION_BYTES)
-                .read_to_end(&mut bytes)?;
-            Ok(serde_json::from_slice::<Session>(&bytes)?)
-        };
-        read().unwrap_or_default().clean()
+        let file = self.dir.join(SESSION_FILE);
+        let mut bytes = Vec::new();
+        let read =
+            File::open(&file).and_then(|f| f.take(MAX_SESSION_BYTES).read_to_end(&mut bytes));
+        match read {
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Session::default(),
+            Err(err) => {
+                problems.push(format!("The open tabs could not be read: {err}"));
+                Session::default()
+            }
+            Ok(_) => match serde_json::from_slice::<Session>(&bytes) {
+                Ok(session) => session.clean(),
+                Err(err) => {
+                    // Kept aside to look at, as it will be written over (not counted as
+                    // unsaved text, so the folder can still be forgotten).
+                    let _ = fs::rename(&file, file.with_extension("json.bad"));
+                    problems.push(format!(
+                        "The open tabs could not be restored ({err}); unsaved text was read without them."
+                    ));
+                    Session::default()
+                }
+            },
+        }
     }
 
     fn read_backups(&self, restored: &mut Restored) {
@@ -482,8 +497,16 @@ fn is_on_disk(doc: &Document) -> bool {
     // the line endings): then the file is not even read.
     let len = doc.rope.len_bytes() as u64;
     let near = |file: u64| file <= len.saturating_mul(3) + 16 && len <= file.saturating_mul(3) + 16;
+    // The same text saved another way (line endings, encoding, byte-order mark) is a
+    // change the user has not saved yet: the backup stays.
     DiskState::read(path).is_some_and(|state| near(state.to_parts().0))
-        && Document::open(path).is_ok_and(|on_disk| on_disk.rope == doc.rope)
+        && Document::open(path).is_ok_and(|on_disk| {
+            on_disk.rope == doc.rope
+                && on_disk.crlf == doc.crlf
+                && on_disk.mixed_line_endings == doc.mixed_line_endings
+                && on_disk.encoding == doc.encoding
+                && on_disk.bom == doc.bom
+        })
 }
 
 /// The backups in `slot`, oldest first.

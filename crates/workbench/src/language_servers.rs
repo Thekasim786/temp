@@ -220,9 +220,57 @@ struct Server {
     complaint: Option<String>,
     /// Commands the user chose that are running on it; while any is, the edits it
     /// asks to apply are accepted.
-    acting: usize,
+    acting: Acting,
     idle_task: Option<Task<()>>,
     _task: Option<Task<()>>,
+}
+
+/// How long one thing the user started counts as the user acting. A command may wait for
+/// the user (a quick pick) before it edits; one whose program never answers must not
+/// leave the server free to act for good.
+const ACTING_AT_MOST: Duration = Duration::from_secs(120);
+
+/// What the user started that runs on a server now, each with when it began. One ends
+/// when its [`ActingNow`] is dropped: answered, failed, or given up on by its caller.
+#[derive(Default)]
+struct Acting(Rc<std::cell::RefCell<ActingList>>);
+
+#[derive(Default)]
+struct ActingList {
+    next: u64,
+    running: Vec<(u64, Instant)>,
+}
+
+/// One thing the user started, for as long as it is held.
+struct ActingNow {
+    list: std::rc::Weak<std::cell::RefCell<ActingList>>,
+    number: u64,
+}
+
+impl Acting {
+    fn begin(&self) -> ActingNow {
+        let mut list = self.0.borrow_mut();
+        let number = list.next;
+        list.next += 1;
+        list.running.push((number, Instant::now()));
+        ActingNow {
+            list: Rc::downgrade(&self.0),
+            number,
+        }
+    }
+
+    /// Whether the user is acting: something they started runs, and began lately.
+    fn now(&self) -> bool {
+        (self.0.borrow().running.iter()).any(|(_, began)| began.elapsed() < ACTING_AT_MOST)
+    }
+}
+
+impl Drop for ActingNow {
+    fn drop(&mut self) {
+        if let Some(list) = self.list.upgrade() {
+            list.borrow_mut().running.retain(|(n, _)| *n != self.number);
+        }
+    }
 }
 
 enum ServerState {
@@ -899,7 +947,7 @@ impl LanguageServers {
             signature_triggers: None,
             pushes: false,
             complaint: None,
-            acting: 0,
+            acting: Acting::default(),
             idle_task: None,
             _task: None,
         });
@@ -915,7 +963,7 @@ impl LanguageServers {
         server.state = ServerState::Starting;
         server.progress.clear();
         server.complaint = None;
-        server.acting = 0;
+        server.acting = Acting::default();
         let name = server.spec.id;
         let (program, root) = (server.program.clone(), server.root.clone());
         let what = match &program {
@@ -2431,6 +2479,32 @@ fn completion_item(
 mod tests {
     use super::*;
     use lsp::position::from_lsp;
+
+    /// The user acts while what they started runs, and stops when it ends in any way:
+    /// answered, or dropped by a caller that gave up waiting (review finding: a dropped
+    /// request left the server free to act for good).
+    #[test]
+    fn acting_ends_with_what_the_user_started_however_it_ends() {
+        let acting = Acting::default();
+        assert!(!acting.now());
+        let first = acting.begin();
+        let second = acting.begin();
+        assert!(acting.now());
+        drop(first);
+        assert!(acting.now());
+        let waiting = async move {
+            let _held = second;
+            std::future::pending::<()>().await;
+        };
+        drop(waiting);
+        assert!(!acting.now());
+        // One that began too long ago no longer counts, even if never answered.
+        let _stuck = acting.begin();
+        if let Some(long_ago) = Instant::now().checked_sub(ACTING_AT_MOST) {
+            acting.0.borrow_mut().running[0].1 = long_ago;
+            assert!(!acting.now());
+        }
+    }
 
     #[test]
     fn signature_help_marks_the_active_parameter() {

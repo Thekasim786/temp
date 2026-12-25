@@ -1,0 +1,168 @@
+{
+  "date": "2026-12-26",
+  "machine": {
+    "system": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD Ryzen 5 5600H with Radeon Graphics",
+    "threads": 12,
+    "memory_gb": 16
+  },
+  "versions": {
+    "knurl": "e319949",
+    "VS Code": "1.151.1"
+  },
+  "runs": 10,
+  "idle_seconds": 30,
+  "scenarios": {
+    "project of 509 files": {
+      "knurl": {
+        "seconds": [
+          0.402,
+          0.408,
+          0.414,
+          0.403,
+          0.407,
+          0.41,
+          0.415,
+          0.419,
+          0.436,
+          0.416
+        ],
+        "idle_memory_mb": 20.6,
+        "idle_committed_mb": 119.4,
+        "idle_cpu_percent": 0.21,
+        "processes": 1,
+        "process_names": [
+          "knurl.exe"
+        ],
+        "median": 0.412
+      },
+      "VS Code": {
+        "seconds": [
+          1.639,
+          1.621,
+          1.605,
+          1.584,
+          1.611,
+          1.67,
+          1.621,
+          1.681,
+          1.642,
+          1.664
+        ],
+        "idle_memory_mb": 550.3,
+        "idle_committed_mb": 947.8,
+        "idle_cpu_percent": 0.36,
+        "processes": 10,
+        "process_names": [
+          "code.exe",
+          "code.exe",
+          "code.exe",
+          "code.exe",
+          "code.exe",
+          "code.exe",
+          "code.exe",
+          "code.exe",
+          "conhost.exe",
+          "copilot-runtime.exe"
+        ],
+        "median": 1.63
+      },
+      "Knurl, extensions": {
+        "seconds": [
+          0.419,
+          0.377,
+          0.392,
+          0.408,
+          0.404,
+          0.42,
+          0.384,
+          0.385,
+          0.411,
+          0.397
+        ],
+        "idle_memory_mb": 98.1,
+        "idle_committed_mb": 210.6,
+        "idle_cpu_percent": 0.26,
+        "processes": 5,
+        "process_names": [
+          "conhost.exe",
+          "conhost.exe",
+          "knurl.exe",
+          "node.exe",
+          "node.exe"
+        ],
+        "extensions_running": 2,
+        "median": 0.401
+      },
+      "VS Code, extensions": {
+        "seconds": [
+          1.652,
+          1.656,
+          1.566,
+          1.607,
+          1.64,
+          1.642,
+          1.572,
+          1.637,
+          1.648,
+          1.622
+        ],
+        "idle_memory_mb": 708.6,
+        "idle_committed_mb": 1179.1,
+        "idle_cpu_percent": 6.15,
+        "processes": 12,
+        "process_names": [
+          "agy.exe",
+          "code.exe",
+          "code.exe",
+          "code.exe",
+          "code.exe",
+          "code.exe",
+          "code.exe",
+          "code.exe",
+          "code.exe",
+          "conhost.exe",
+          "conhost.exe",
+          "copilot-runtime.exe"
+        ],
+        "extensions_running": [
+          "TypeScriptTeam.jsts-chat-features",
+          "google.google-antigravity",
+          "ritwickdey.LiveServer"
+        ],
+        "median": 1.639
+      },
+      "VS Code, editor only": {
+        "seconds": [
+          1.628,
+          1.563,
+          1.524,
+          1.572,
+          1.554,
+          1.545,
+          1.601,
+          1.537,
+          1.551,
+          1.585
+        ],
+        "idle_memory_mb": 507.8,
+        "idle_committed_mb": 920.8,
+        "idle_cpu_percent": 0.68,
+        "processes": 10,
+        "process_names": [
+          "code.exe",
+          "code.exe",
+          "code.exe",
+          "code.exe",
+          "code.exe",
+          "code.exe",
+          "code.exe",
+          "code.exe",
+          "conhost.exe",
+          "copilot-runtime.exe"
+        ],
+        "median": 1.558
+      }
+    }
+  }
+}

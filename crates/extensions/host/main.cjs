@@ -29,6 +29,9 @@ const { matches } = require("./glob.cjs");
 const { Views } = require("./views.cjs");
 const { Disposable, EventEmitter, Uri } = require("./types.cjs");
 
+/** Largest file opened as a document for an extension, as the editor takes. */
+const LARGEST_DOCUMENT = 64 * 1024 * 1024;
+
 /** Longest an extension may take to end. */
 const FAREWELL = 1500;
 /** Kept of the environment when the program has limits: nothing that could be a secret. */
@@ -194,6 +197,11 @@ const host = {
     const open = this.opened(String(uri));
     if (open) return open;
     if (uri.scheme !== "file") throw new Error(`Knurl can't open ${uri.scheme}: files`);
+    // A document is text to work with whole, as in the editor: a huge file is refused, not
+    // read into this program's memory.
+    if ((await fs.promises.stat(uri.fsPath)).size > LARGEST_DOCUMENT) {
+      throw new Error("the file is too large to open as a document (64 MB)");
+    }
     const text = (await fs.promises.readFile(uri.fsPath, "utf8")).replace(/^\ufeff/, "").replace(/\r\n?/g, "\n");
     const languageId = path.extname(uri.fsPath).slice(1) || "plaintext";
     return new TextDocument({ uri: String(uri), languageId, version: 1, text }, async () => false);

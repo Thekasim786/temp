@@ -61,7 +61,10 @@ fn read_bytes(workspace: &Workspace, path: &Path) -> Result<Vec<u8>, String> {
             meta.len() / (1024 * 1024)
         ));
     }
-    let bytes = fs::read(path).map_err(|e| format!("{shown} cannot be read: {e}"))?;
+    // Read with the limit too: the file may have grown since its size was looked at.
+    let bytes = (text::read_at_most(path, MAX_FILE_BYTES))
+        .map_err(|e| format!("{shown} cannot be read: {e}"))?
+        .ok_or_else(|| format!("{shown} grew too large to work with whole."))?;
     if bytes[..bytes.len().min(BINARY_SNIFF)].contains(&0) {
         return Err(format!("{shown} is a binary file."));
     }

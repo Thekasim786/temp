@@ -11,15 +11,32 @@ use text::Rope;
 use crate::Matcher;
 
 /// Whether a regular expression may match across line breaks: it mentions `\n` or
-/// `\r`, or a class that includes them (`\s`, `\W`), which is how VS Code decides.
+/// `\r` (also as a code, `\x0a` or `\u{a}`), a class that includes them (`\s`, `\W`,
+/// `\D`), or lets `.` match them (the `s` flag, as in `(?s)` or `(?is:...)`). A negated
+/// set (`[^"]`) is searched line by line, so `"[^"]*"` stays fast; to match across lines
+/// with one, add `\n` to it.
 pub fn spans_lines(pattern: &str) -> bool {
-    let mut chars = pattern.chars();
+    let mut chars = pattern.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
             '\n' | '\r' => return true,
             '\\' => {
-                if matches!(chars.next(), Some('n' | 'r' | 's' | 'W')) {
+                if matches!(chars.next(), Some('n' | 'r' | 's' | 'W' | 'D' | 'x' | 'u')) {
                     return true;
+                }
+            }
+            // Flags: `(?flags)` or `(?flags:...)`; a `-` turns the ones after it off.
+            '(' if chars.peek() == Some(&'?') => {
+                chars.next();
+                let mut on = true;
+                while let Some(&flag) = chars.peek() {
+                    match flag {
+                        's' if on => return true,
+                        '-' => on = false,
+                        flag if flag.is_ascii_alphabetic() => {}
+                        _ => break,
+                    }
+                    chars.next();
                 }
             }
             _ => {}
@@ -239,6 +256,16 @@ mod tests {
         assert!(!spans_lines(r"fo+\d"));
         // An escaped backslash followed by n is not a line break.
         assert!(!spans_lines(r"\\n"));
+        // Review finding: these reach line breaks too.
+        assert!(spans_lines(r"(?s)a.b"));
+        assert!(spans_lines(r"(?is:a.b)"));
+        assert!(spans_lines(r"a\x0ab"));
+        assert!(spans_lines(r"a\u{a}b"));
+        assert!(spans_lines(r"a\Db"));
+        assert!(!spans_lines(r"(?i)abc"));
+        assert!(!spans_lines(r"(?-s)a.b"));
+        assert!(!spans_lines(r"(?:abc)"));
+        assert!(!spans_lines(r"\(?s"));
         assert!(!spans_lines(r"\\\\"));
     }
 

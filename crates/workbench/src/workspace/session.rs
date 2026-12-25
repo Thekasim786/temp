@@ -815,12 +815,28 @@ impl Workspace {
     fn session_work(&mut self, now: bool, cx: &mut Context<Self>) -> Option<Work> {
         let mut write = Vec::new();
         let mut unsaved = HashSet::new();
-        for buffer in self.unsaved_documents(cx) {
+        let documents = self.unsaved_documents(cx);
+        // Those kept already stay kept; the limit is on new ones.
+        let known = |document| self.session.kept.contains_key(&document);
+        let kept_now = (documents.iter()).filter(|b| known(b.entity_id())).count();
+        let mut room = MAX_BACKUPS.saturating_sub(kept_now);
+        for buffer in documents {
             let document = buffer.entity_id();
             let buffer = buffer.read(cx);
-            let too_large = buffer.doc().rope.len_bytes() > MAX_BACKUP_BYTES;
-            if too_large || unsaved.len() == MAX_BACKUPS {
+            let is_known = self.session.kept.contains_key(&document);
+            if buffer.doc().rope.len_bytes() > MAX_BACKUP_BYTES {
+                // Grown too large to keep: the last copy that fit stays for a crash, older
+                // but more than the disk has. Closing still warns that it is not current.
+                if is_known {
+                    unsaved.insert(document);
+                }
                 continue;
+            }
+            if !is_known {
+                if room == 0 {
+                    continue;
+                }
+                room -= 1;
             }
             unsaved.insert(document);
             let kept = self.session.kept.entry(document).or_insert_with(|| Kept {

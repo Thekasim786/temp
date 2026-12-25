@@ -8,6 +8,25 @@ const path = require("node:path");
 const LARGEST = 32 * 1024 * 1024;
 const all = new Set();
 
+/** The text of `file`, if it has at most `most` bytes; throws otherwise. */
+function readAtMost(file, most) {
+  const fd = fs.openSync(file, "r");
+  try {
+    // One byte more than allowed tells a file that is too large, even one still growing.
+    const bytes = Buffer.alloc(Math.min(fs.fstatSync(fd).size, most) + 1);
+    let filled = 0;
+    while (filled < bytes.length) {
+      const got = fs.readSync(fd, bytes, filled, bytes.length - filled, null);
+      if (got === 0) break;
+      filled += got;
+    }
+    if (filled > most) throw new Error("too large");
+    return bytes.toString("utf8", 0, filled);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 class Memento {
   constructor(file) {
     this.file = file;
@@ -21,9 +40,9 @@ class Memento {
     if (this.values) return this.values;
     let read;
     try {
-      read = JSON.parse(fs.readFileSync(this.file, "utf8"));
+      read = JSON.parse(readAtMost(this.file, LARGEST));
     } catch {
-      // Not there yet, or not whole: the extension starts afresh.
+      // Not there yet, not whole, or larger than one we write: the extension starts afresh.
     }
     this.values = new Map(Object.entries(read && typeof read === "object" ? read : {}));
     return this.values;

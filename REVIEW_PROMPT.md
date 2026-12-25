@@ -18,3 +18,23 @@ Ten verified findings beat fifty guesses.
 
 You can't write to this repository: give your findings as your answer. The maintainer
 checks every finding against the code before anything changes.
+
+## Second round
+
+This snapshot follows the first round of reviews. The findings of that round are in
+`review/inbox/`, and what was decided about each one, with the reason, is in
+`review/DECISIONS.md`. The second commit of this repository holds the changes since then
+(`git diff HEAD~1`, or "compare" on GitHub).
+
+Most useful now, in this order:
+
+1. **Check the fixes.** For each "Accepted" entry in `review/DECISIONS.md`, is the fix
+   complete, or is there another way to the same hole? Main places: `crates/fileops/src/confined.rs`
+   (protected folders and links), `fileops::is_other_computer`, `workbench/src/workspace/apply_edit.rs`,
+   the `Acting` guard in `workbench/src/language_servers.rs`, `pages/src/windows.rs`
+   (`read_inside`), `sandbox/src/windows/project.rs` (`walk`).
+2. **Challenge the "Declined" entries** only with a concrete case that breaks.
+3. **New findings** in code that changed.
+
+Don't report again what `review/DECISIONS.md` already decides, unless you show the
+decision is wrong.

@@ -40,6 +40,9 @@ pub(crate) enum Unfinished {
     Failed(std::io::Error),
 }
 
+/// How long the output of a program that ended may take to arrive.
+const READERS_PATIENCE: Duration = Duration::from_secs(5);
+
 /// Runs `command` with `input` on its standard input until it ends, for `limit` at most.
 /// Polls without blocking a thread, so dropping the future stops the program.
 pub(crate) async fn run_to_end(
@@ -76,7 +79,24 @@ pub(crate) async fn run_to_end(
             Err(e) => return Err(Unfinished::Failed(e)),
         }
     };
-    let _ = writer.join();
+    // Its pipes close with the program and everything it started (ended above). Should a
+    // program that got away from the tree keep one open, this thread is not held for good:
+    // what was read by then is kept, and the readers end when the pipe does.
+    let readers_done = |started: Instant| {
+        (writer.is_finished() && out.is_finished() && err.is_finished())
+            || started.elapsed() > READERS_PATIENCE
+    };
+    let ended = Instant::now();
+    while !readers_done(ended) {
+        executor.timer(Duration::from_millis(10)).await;
+    }
+    if !(out.is_finished() && err.is_finished()) {
+        return Err(Unfinished::TooSlow);
+    }
+    // Left to end by itself if something still holds the program's input open.
+    if writer.is_finished() {
+        let _ = writer.join();
+    }
     let (output, overflow) = out.join().unwrap_or_default();
     let (errors, _) = err.join().unwrap_or_default();
     Ok(Finished {

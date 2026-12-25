@@ -79,7 +79,10 @@ def knurl(exe, name="knurl", extensions=None, full_access=()):
                 # VS Code's is off too (--disable-workspace-trust).
                 "languageServers.enabled": False}
     if extensions:
-        settings |= {"extensions.runPrograms": True, "extensions.fullAccess": list(full_access)}
+        # Extension programs run only with language servers on. The folder is trusted
+        # beforehand (projects.py), and nothing but their hosts may start (`started`).
+        settings |= {"extensions.runPrograms": True, "extensions.fullAccess": list(full_access),
+                     "languageServers.enabled": True}
     editor = Editor(
         name, exe, commit.stdout.strip() or "unknown",
         lambda profile: ["--user-data-dir", str(profile)],

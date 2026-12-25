@@ -227,6 +227,12 @@ frame, per file in a folder), and what it costs. Better still if they say how to
 - The sandbox is Windows-only, runs one command at a time, can't reach programs
   installed for one user only (e.g. `cargo` in the user folder). Name lookups could carry
   a little data out.
+- Found in the first review round and already decided (see [review/DECISIONS.md](../review/DECISIONS.md)):
+  extensions with limits share one host process, so one can act as another and read its
+  storage and secrets (one process each is an open decision); an atomic save drops
+  Windows ACLs, other streams and hard links (ReplaceFileW planned); Ctrl+S saves on the
+  UI thread; the sandbox closes `.git` and the like in the 20,000 folders nearest the
+  top of a project only, and says so for larger ones.
 - Remote development (SSH) isn't built: it is "coming soon", after version 1 (design only,
   in [REMOTE_DESIGN.md](architecture/REMOTE_DESIGN.md)).
 - The full list: [ROADMAP.md](architecture/ROADMAP.md) and the "Open" lines of each ADR.

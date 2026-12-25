@@ -66,6 +66,59 @@ pub fn validate_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether `path` names a file on another computer (`\\host\share\...` on Windows), which
+/// the open folder `root` is not on. Such a path must not even be looked at: on Windows,
+/// looking makes the system connect to that computer and offer the user's sign-in (a
+/// hash of their password), and the wait can freeze the caller. Checks the spelling only,
+/// without touching the disk.
+pub fn is_other_computer(path: &Path, root: Option<&Path>) -> bool {
+    if !is_network_path(path) {
+        return false;
+    }
+    // The user opened a folder on a share: its own files are fine.
+    !root.is_some_and(|root| is_network_path(root) && starts_with_any_case(path, root))
+}
+
+/// A network path: `\\host\...`, `//host/...` or `\\?\UNC\host\...`. Not a drive seen
+/// through `\\?\` or `\\.\`. Only Windows has these.
+fn is_network_path(path: &Path) -> bool {
+    if !cfg!(windows) {
+        return false;
+    }
+    let Some(text) = path.to_str() else {
+        return true; // Not a name we made: treated as the risky kind.
+    };
+    let text = text.replace('/', "\\");
+    if let Some(rest) = text
+        .strip_prefix("\\\\?\\")
+        .or_else(|| text.strip_prefix("\\\\.\\"))
+    {
+        return rest
+            .get(..4)
+            .is_some_and(|start| start.eq_ignore_ascii_case("UNC\\"))
+            || !(rest.len() >= 2
+                && rest.as_bytes()[0].is_ascii_alphabetic()
+                && rest.as_bytes()[1] == b':');
+    }
+    text.starts_with("\\\\")
+}
+
+/// `path` starts with `folder`, letters in any case (Windows names are), `\\?\UNC\host`
+/// and `\\host` being one spelling.
+fn starts_with_any_case(path: &Path, folder: &Path) -> bool {
+    let plain = |p: &Path| {
+        let text = p.to_string_lossy().replace('/', "\\").to_lowercase();
+        match text.strip_prefix(r"\\?\unc\") {
+            Some(rest) => format!(r"\\{rest}"),
+            None => text,
+        }
+    };
+    let (path, folder) = (plain(path), plain(folder));
+    let folder = folder.trim_end_matches('\\');
+    path.strip_prefix(folder)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('\\'))
+}
+
 /// Whether `path` is `root` or inside it, after resolving both (so `..` and links
 /// cannot escape).
 pub fn is_inside(root: &Path, path: &Path) -> bool {
@@ -325,6 +378,39 @@ fn exit_ok(status: std::process::ExitStatus) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
+    #[test]
+    fn paths_on_other_computers_are_known_by_their_spelling() {
+        use super::is_other_computer as other;
+        let root = Path::new(r"C:\work\project");
+        for path in [
+            r"\\host\share\a.txt",
+            r"//host/share/a.txt",
+            r"\\?\UNC\host\share\a",
+            r"\\?\GLOBALROOT\x",
+        ] {
+            assert!(other(Path::new(path), Some(root)), "{path}");
+            assert!(other(Path::new(path), None), "{path}");
+        }
+        for path in [r"C:\work\project\a.txt", r"\\?\C:\work\a.txt", r"D:\x"] {
+            assert!(!other(Path::new(path), Some(root)), "{path}");
+        }
+        // A folder opened on a share: its own files only.
+        let share = Path::new(r"\\host\share\project");
+        assert!(!other(
+            Path::new(r"\\HOST\Share\project\src\a.rs"),
+            Some(share)
+        ));
+        assert!(other(Path::new(r"\\host\share\other\a.rs"), Some(share)));
+        assert!(other(Path::new(r"\\evil\share\project\a.rs"), Some(share)));
+        assert!(other(Path::new(r"\\host\share\project2\a.rs"), Some(share)));
+        let verbatim = Path::new(r"\\?\UNC\host\share\project");
+        assert!(!other(
+            Path::new(r"\\host\share\project\a.rs"),
+            Some(verbatim)
+        ));
+    }
+
     use super::*;
 
     fn temp_root(name: &str) -> PathBuf {

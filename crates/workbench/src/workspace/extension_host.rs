@@ -101,6 +101,11 @@ fn may_run(command: &str) -> bool {
             || (COMMANDS_FOR_THEM.iter()).any(|start| command.starts_with(start)))
 }
 
+/// Whether `command` writes the user's files (Save, Save All, ...).
+fn writes_files(command: &str) -> bool {
+    command.starts_with("workbench.action.files.")
+}
+
 /// Whether an extension may change the setting `key`, which it says is one of its own. With
 /// limits it can't touch what the editor or a language server acts on: several of those
 /// name programs to start.
@@ -117,12 +122,14 @@ fn may_configure(key: &str, access: Access) -> bool {
     if access == Access::Full {
         return true;
     }
-    const OURS: [&str; 27] = [
+    const OURS: [&str; 31] = [
+        "breadcrumbs",
         "clangd",
         "debug",
         "deno",
         "diffeditor",
         "editor",
+        "errorlens",
         "eslint",
         "explorer",
         "files",
@@ -133,8 +140,10 @@ fn may_configure(key: &str, access: Access) -> bool {
         "json",
         "languageservers",
         "launch",
+        "outline",
         "prettier",
         "python",
+        "runcode",
         "rust",
         "search",
         "security",
@@ -650,7 +659,11 @@ impl Workspace {
             ask @ Ask::StartDebugging { .. } => self.ask_to_start_debugging(ask, reply, window, cx),
             Ask::ChooseNewFile { start, .. } => {
                 let root = self.root(cx).unwrap_or_default();
-                let start = start.filter(|path| path.is_absolute());
+                // A folder on another computer is not opened in the dialog: Windows would
+                // offer the user's sign-in to it.
+                let start = start.filter(|path| {
+                    path.is_absolute() && !fileops::is_other_computer(path, Some(&root))
+                });
                 let folder = start.as_deref().and_then(Path::parent).unwrap_or(&root);
                 let name = start.as_deref().and_then(Path::file_name);
                 let name = name.map(|name| name.to_string_lossy().into_owned());
@@ -840,6 +853,11 @@ impl Workspace {
                     });
                 reply.answer(json!(done));
             }
+            // Saving writes the user's unsaved text to disk: only when the user is acting
+            // in this extension, never out of the blue.
+            Ask::Command { command } if writes_files(&command) && !trusted_now => {
+                reply.refuse("saving needs the user to act in the extension, or full access")
+            }
             Ask::Command { command } => {
                 let action = (may_run(&command)).then(|| crate::menus::build_action(&command, cx));
                 match action.flatten() {
@@ -946,8 +964,8 @@ impl Workspace {
             },
             Ask::Save { uri } => {
                 let editor = uri::to_path(&uri)
-                    .filter(|_| trusted_now)
-                    .and_then(|path| self.editor_for_path(&text::normalize_path(&path), cx));
+                    .filter(|path| trusted_now && !self.elsewhere(path, cx))
+                    .and_then(|path| self.editor_of_open_file(&path, cx));
                 let saved = editor.map(|editor| editor.update(cx, |e, cx| !e.save_if_dirty(cx)));
                 reply.answer(json!(saved == Some(true)));
             }
@@ -996,6 +1014,18 @@ impl Workspace {
         }
     }
 
+    /// The editor of the open file `path`: the view in front if it shows it. Extensions send
+    /// the paths of open files as they were told them, so the disk is asked only when that is
+    /// not one of them (another spelling of an open file's path).
+    fn editor_of_open_file(&self, path: &Path, cx: &App) -> Option<Entity<Editor>> {
+        let find = |path: &Path| {
+            let front = (self.active_editor(cx))
+                .filter(|editor| editor.read(cx).doc(cx).path.as_deref() == Some(path));
+            front.or_else(|| self.editor_for_path(path, cx))
+        };
+        find(path).or_else(|| find(&text::normalize_path(path)))
+    }
+
     /// The editor of the open file `uri`, if its text is the one the extension knows.
     fn told_editor(
         &self,
@@ -1003,18 +1033,22 @@ impl Workspace {
         version: Option<i32>,
         cx: &mut Context<Self>,
     ) -> Option<Entity<Editor>> {
-        let path = text::normalize_path(&uri::to_path(uri)?);
+        let path = uri::to_path(uri).filter(|path| !self.elsewhere(path, cx))?;
         let servers = LanguageServers::global(cx)?;
-        // The view in front, if it shows the file.
-        let front = (self.active_editor(cx))
-            .filter(|editor| editor.read(cx).doc(cx).path.as_deref() == Some(&path));
-        let editor = front.or_else(|| self.editor_for_path(&path, cx))?;
+        let editor = self.editor_of_open_file(&path, cx)?;
         let buffer = editor.read(cx).buffer().clone();
         let current = servers.update(cx, |servers, cx| {
             servers.flush(&buffer, cx);
             servers.server_version(buffer.entity_id())
         })?;
         version.is_none_or(|v| v == current).then_some(editor)
+    }
+
+    /// Whether an extension's `path` is on another computer, outside the open folder. Such
+    /// a path is not looked at: on Windows that alone offers the user's sign-in to it,
+    /// and can hold the editor up while it waits.
+    fn elsewhere(&self, path: &Path, cx: &App) -> bool {
+        fileops::is_other_computer(path, self.root(cx).as_deref())
     }
 
     #[expect(clippy::too_many_arguments)]
@@ -1028,6 +1062,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.elsewhere(&path, cx) {
+            return reply.refuse("Knurl opens files on this computer only");
+        }
         let path = text::normalize_path(&path);
         let inside = (self.root(cx)).is_some_and(|root| path.starts_with(root));
         if access == Access::Limited && !(acting && inside) {
@@ -1067,6 +1104,11 @@ impl Workspace {
         if !may_configure(&key, access) {
             return reply.refuse("this setting is for you to change, in settings.json");
         }
+        // settings.json is read at every start and on every change: one value must not
+        // fill it.
+        if serde_json::to_vec(&value).map_or(true, |bytes| bytes.len() > MAX_SETTING_BYTES) {
+            return reply.refuse("the value is larger than settings take (256 KB)");
+        }
         let update = cx.background_spawn(async move {
             Settings::update(|settings| {
                 match value {
@@ -1086,6 +1128,9 @@ impl Workspace {
         .detach();
     }
 }
+
+/// Largest value an extension may give one of its settings, as JSON.
+const MAX_SETTING_BYTES: usize = 256 * 1024;
 
 /// Longest arguments of a `command:` link, once decoded, and most of them.
 const MAX_LINK_ARGUMENTS: usize = 64 * 1024;
@@ -1171,6 +1216,9 @@ mod tests {
             "terminal.integrated.shell.windows",
             "[rust].x",
             "Prettier.prettierPath",
+            // Names the program Run Code starts, and where (review finding).
+            "runCode.executorMap",
+            "runCode.cwd",
         ] {
             assert!(!may_configure(key, Access::Limited), "{key}");
             assert!(may_configure(key, Access::Full), "{key}");

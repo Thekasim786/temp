@@ -115,6 +115,10 @@ fn find_adapter_program(command: &str) -> Result<PathBuf, String> {
         return Err("its debug adapter's program is not a path".into());
     }
     let path = Path::new(command);
+    // Not looked for on another computer: looking alone offers the user's sign-in there.
+    if fileops::is_other_computer(path, None) {
+        return Err("its debug adapter's program is on another computer".into());
+    }
     if path.is_absolute() {
         return (path.is_file())
             .then(|| path.to_path_buf())

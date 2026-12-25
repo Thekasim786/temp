@@ -66,14 +66,10 @@ impl Confined {
     pub fn resolve_for_write(&self, input: &str) -> Result<PathBuf, String> {
         let path = self.resolve(input)?;
         let relative = self.relative_part(&path);
-        let protected = relative.components().any(|c| {
-            let Component::Normal(name) = c else {
-                return false;
-            };
-            let name = name.to_string_lossy();
-            PROTECTED.iter().any(|p| name.eq_ignore_ascii_case(p))
-        });
-        if protected {
+        // As spelled, and where it really leads: a link inside the folder that points
+        // into `.git` is as protected as `.git` itself.
+        let leads_to = self.real_relative(&path);
+        if is_protected(relative) || leads_to.as_deref().is_none_or(is_protected) {
             return Err(format!(
                 "{input} is in a folder agents may not change (.git, .knurl, ...)."
             ));
@@ -96,6 +92,36 @@ impl Confined {
         } else {
             parts.join("/")
         }
+    }
+
+    /// Where `path` (inside the folder) really leads, as [`Self::display`] shows it: links
+    /// and Windows short names (`GIT~1`) resolved. `None` if that is outside. Disk I/O.
+    pub fn display_real(&self, path: &Path) -> Option<String> {
+        let real = self.real_relative(path)?;
+        let parts: Vec<_> = (real.components())
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect();
+        Some(if parts.is_empty() {
+            ".".into()
+        } else {
+            parts.join("/")
+        })
+    }
+
+    /// Where `path` really leads, relative to the resolved root: links followed for the
+    /// part that exists, the rest appended as named. `None` if that is not inside.
+    fn real_relative(&self, path: &Path) -> Option<PathBuf> {
+        let mut existing = path;
+        let mut rest = Vec::new();
+        while existing.symlink_metadata().is_err() {
+            rest.push(existing.file_name()?);
+            existing = existing.parent()?;
+        }
+        let mut real = std::fs::canonicalize(existing).ok()?;
+        real.extend(rest.iter().rev());
+        real.strip_prefix(&self.canonical)
+            .ok()
+            .map(Path::to_path_buf)
     }
 
     fn relative_part<'a>(&self, path: &'a Path) -> &'a Path {
@@ -141,6 +167,17 @@ impl Confined {
         }
         Ok(path)
     }
+}
+
+/// Whether a relative path goes through a folder agents may not write in.
+fn is_protected(relative: &Path) -> bool {
+    relative.components().any(|c| {
+        let Component::Normal(name) = c else {
+            return false;
+        };
+        let name = name.to_string_lossy();
+        PROTECTED.iter().any(|p| name.eq_ignore_ascii_case(p))
+    })
 }
 
 #[cfg(test)]
@@ -226,5 +263,53 @@ mod tests {
         assert!(ws.resolve_for_write(".knurl/agent-policy.toml").is_err());
         assert!(ws.resolve_for_write(".").is_err());
         assert!(ws.resolve_for_write(".github/workflows/ci.yml").is_ok());
+    }
+
+    /// A link inside the folder that leads into `.git` must not open a way to write there.
+    #[test]
+    fn links_into_protected_folders_are_refused_for_writing() {
+        let dir = TempDir::new("protected-links");
+        std::fs::create_dir_all(dir.0.join(".git/hooks")).unwrap();
+        if !link_folder(&dir.0.join(".git/hooks"), &dir.0.join("hooks")) {
+            return; // This system lets no one make links (Windows without the right).
+        }
+        let ws = Confined::new(&dir.0).unwrap();
+        assert!(ws.resolve("hooks/pre-commit").is_ok());
+        assert!(ws.resolve_for_write("hooks/pre-commit").is_err());
+        assert!(ws.resolve_for_write("hooks/new/deeper.sh").is_err());
+        assert!(ws.resolve_for_write("hooks").is_err());
+        assert!(ws.resolve_for_write("plain.txt").is_ok());
+    }
+
+    /// `GIT~1` is `.git` on Windows when short names are on (review finding).
+    #[cfg(windows)]
+    #[test]
+    fn short_names_of_protected_folders_are_refused_for_writing() {
+        let dir = TempDir::new("short-names");
+        std::fs::create_dir_all(dir.0.join(".git/hooks")).unwrap();
+        let ws = Confined::new(&dir.0).unwrap();
+        if !dir.0.join("GIT~1").exists() {
+            return; // Short names are off on this disk.
+        }
+        assert!(ws.resolve_for_write("GIT~1/hooks/pre-commit").is_err());
+        assert!(ws.resolve_for_write("GIT~1/config").is_err());
+        let real = ws.resolve("GIT~1/hooks").unwrap();
+        assert_eq!(ws.display_real(&real).as_deref(), Some(".git/hooks"));
+    }
+
+    #[cfg(unix)]
+    fn link_folder(target: &Path, link: &Path) -> bool {
+        std::os::unix::fs::symlink(target, link).is_ok()
+    }
+
+    /// A junction needs no special right on Windows, so the test always runs there.
+    #[cfg(windows)]
+    fn link_folder(target: &Path, link: &Path) -> bool {
+        std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .output()
+            .is_ok_and(|out| out.status.success())
     }
 }

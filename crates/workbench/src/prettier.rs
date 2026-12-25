@@ -138,7 +138,8 @@ fn script_in(package: &Path) -> Option<PathBuf> {
     if !meta.is_file() || meta.len() > MAX_PACKAGE_JSON {
         return None;
     }
-    let json: Value = serde_json::from_slice(&std::fs::read(&manifest).ok()?).ok()?;
+    let bytes = text::read_at_most(&manifest, MAX_PACKAGE_JSON).ok()??;
+    let json: Value = serde_json::from_slice(&bytes).ok()?;
     if json.get("name").and_then(Value::as_str) != Some("prettier") {
         return None;
     }

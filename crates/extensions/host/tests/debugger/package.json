@@ -1,0 +1,26 @@
+{
+  "name": "debugs", "publisher": "test", "version": "1.0.0", "displayName": "Debugs",
+  "main": "./main.js",
+  "engines": { "vscode": "^1.80.0" },
+  "contributes": {
+    "commands": [
+      { "command": "debugs.start", "title": "Start" },
+      { "command": "debugs.request", "title": "Request" },
+      { "command": "debugs.breakpoints", "title": "Breakpoints" },
+      { "command": "debugs.name", "title": "Name" }
+    ],
+    "debuggers": [
+      {
+        "type": "mock",
+        "label": "Mock Debug",
+        "program": "./adapter.js",
+        "runtime": "node",
+        "languages": ["sample"],
+        "configurationAttributes": { "launch": { "properties": { "program": { "type": "string" } } } },
+        "initialConfigurations": [{ "type": "mock", "request": "launch", "name": "Ask for file name" }],
+        "configurationSnippets": [{ "label": "Mock Debug: Launch", "body": { "type": "mock" } }],
+        "variables": { "AskForName": "debugs.name" }
+      }
+    ]
+  }
+}

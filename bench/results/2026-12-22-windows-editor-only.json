@@ -1,0 +1,123 @@
+{
+  "date": "2026-12-22",
+  "machine": {
+    "system": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD Ryzen 5 5600H with Radeon Graphics",
+    "threads": 12,
+    "memory_gb": 16
+  },
+  "versions": {
+    "knurl": "8493f98",
+    "VS Code": "1.151.1"
+  },
+  "runs": 5,
+  "idle_seconds": 15,
+  "scenarios": {
+    "project of 3862 files": {
+      "knurl": {
+        "seconds": [
+          0.423,
+          0.428,
+          0.464,
+          0.416,
+          0.407
+        ],
+        "idle_memory_mb": 20.5,
+        "idle_committed_mb": 119.4,
+        "idle_cpu_percent": 0.94,
+        "processes": 1,
+        "median": 0.423
+      },
+      "VS Code": {
+        "seconds": [
+          1.604,
+          1.722,
+          1.632,
+          1.551,
+          1.599
+        ],
+        "idle_memory_mb": 855.1,
+        "idle_committed_mb": 1321.5,
+        "idle_cpu_percent": 6.67,
+        "processes": 11,
+        "median": 1.604
+      },
+      "VS Code, editor only": {
+        "seconds": [
+          1.681,
+          1.636,
+          1.691,
+          1.549,
+          1.621
+        ],
+        "idle_memory_mb": 825.8,
+        "idle_committed_mb": 1220.3,
+        "idle_cpu_percent": 3.23,
+        "processes": 10,
+        "median": 1.636
+      }
+    },
+    "1.5 MB file, 40863 lines": {
+      "knurl": {
+        "seconds": [
+          0.438,
+          0.462,
+          0.411,
+          0.421,
+          0.411
+        ],
+        "idle_memory_mb": 65.5,
+        "idle_committed_mb": 164.4,
+        "idle_cpu_percent": 2.4,
+        "processes": 1,
+        "scroll_cpu_seconds": 1.28,
+        "median": 0.421
+      },
+      "VS Code": {
+        "seconds": [
+          1.864,
+          1.917,
+          1.909,
+          1.835,
+          1.855
+        ],
+        "idle_memory_mb": 1680.4,
+        "idle_committed_mb": 2187.1,
+        "idle_cpu_percent": 16.67,
+        "processes": 13,
+        "scroll_cpu_seconds": 5.41,
+        "median": 1.864
+      },
+      "VS Code, no TS service": {
+        "seconds": [
+          1.774,
+          1.731,
+          1.795,
+          1.839,
+          1.787
+        ],
+        "idle_memory_mb": 1179.8,
+        "idle_committed_mb": 1657.7,
+        "idle_cpu_percent": 8.65,
+        "processes": 10,
+        "scroll_cpu_seconds": 5.8,
+        "median": 1.787
+      },
+      "VS Code, editor only": {
+        "seconds": [
+          1.88,
+          1.765,
+          1.753,
+          1.773,
+          1.757
+        ],
+        "idle_memory_mb": 934.1,
+        "idle_committed_mb": 1371.8,
+        "idle_cpu_percent": 6.46,
+        "processes": 10,
+        "scroll_cpu_seconds": 4.62,
+        "median": 1.765
+      }
+    }
+  }
+}

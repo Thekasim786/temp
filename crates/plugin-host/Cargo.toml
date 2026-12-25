@@ -1,0 +1,22 @@
+[package]
+name = "plugin-host"
+description = "knurl-plugin: runs one command of a WebAssembly plugin, with limits on memory and time and nothing it was not given."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "knurl-plugin"
+path = "src/main.rs"
+
+[dependencies]
+fileops.workspace = true
+plugins.workspace = true
+serde_json.workspace = true
+wasmtime.workspace = true
+wit-component.workspace = true
+
+[dev-dependencies]
+wat.workspace = true
+wit-parser.workspace = true

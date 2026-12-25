@@ -1,0 +1,130 @@
+/// The interface between Knurl and its plugins.
+///
+/// A plugin has no access to files, the network, other programs, the clock or the
+/// environment: only to what is imported here.
+package knurl:plugin@1.0.0;
+
+interface types {
+    /// Selected text, as byte offsets in the document's UTF-8 text. Start and end are
+    /// equal for a cursor.
+    record selection {
+        start: u32,
+        end: u32,
+    }
+
+    /// The document a command is run for.
+    record input {
+        /// Its path in the open folder, with "/", or only its name if it is elsewhere.
+        file: option<string>,
+        /// VS Code's language id, such as "rust"; "plaintext" if it has none.
+        language: string,
+        /// The text as the editor shows it, with "\n" line ends, saved or not.
+        text: string,
+        /// At least one. The first is the main one.
+        selections: list<selection>,
+        tab-size: u32,
+        insert-spaces: bool,
+    }
+
+    /// Replaces the text from start to end (byte offsets in the text that was given).
+    record edit {
+        start: u32,
+        end: u32,
+        text: string,
+    }
+
+    record output {
+        /// Made together, as one step to undo. They may not overlap.
+        edits: list<edit>,
+        /// Shown in the status bar.
+        message: option<string>,
+    }
+}
+
+/// Files of the folder the user has open. Needs the permission "workspace:read" in
+/// plugin.json, and a folder the user trusts; otherwise every call is an error.
+interface workspace {
+    record entry {
+        name: string,
+        folder: bool,
+    }
+
+    /// The text of a file, as it is on disk. The path is relative to the folder.
+    read-file: func(path: string) -> result<string, string>;
+
+    /// What is in a folder; "." is the open folder itself.
+    list-folder: func(path: string) -> result<list<entry>, string>;
+}
+
+world plugin {
+    use types.{input, output};
+
+    import workspace;
+
+    /// Writes a line for the plugin's developer.
+    import log: func(message: string);
+
+    /// Runs the command with this id of plugin.json. An error is shown to the user.
+    /// Each call gets a fresh instance: nothing is kept from one to the next.
+    export run: func(command: string, input: input) -> result<output, string>;
+}
+
+/// For a plugin that has "tools" in plugin.json.
+world plugin-with-tools {
+    include plugin;
+
+    /// Runs the tool with this name for the AI agent. The arguments are a JSON object as
+    /// text, written by a model: check them. The answer is what the model reads.
+    export call-tool: func(name: string, arguments: string) -> result<string, string>;
+}
+
+/// What a view in the side bar shows: rows, drawn by the editor.
+interface views {
+    record place {
+        /// Relative to the open folder, with "/". Without one: the document the view was
+        /// made of.
+        file: option<string>,
+        /// The first is 1.
+        line: u32,
+    }
+
+    /// What a click on a row does.
+    variant click {
+        open(place),
+        /// Runs the command with this id of plugin.json.
+        run(string),
+    }
+
+    record row {
+        /// 0 for the top. Rows that are deeper than the one before belong to it.
+        depth: u32,
+        label: string,
+        /// Shown after the label, in a quieter color.
+        detail: option<string>,
+        /// A file name, such as "main.rs": the row gets the icon of such a file.
+        icon: option<string>,
+        click: option<click>,
+        /// Whether the rows that belong to it are shown at first. The user can change it.
+        open: bool,
+    }
+}
+
+/// For a plugin that has "views" in plugin.json.
+world plugin-with-views {
+    include plugin;
+    use types.{input as document};
+    use views.{row};
+
+    /// The rows of the view with this id. A view of the document gets the one in front,
+    /// a view of the folder gets none.
+    export view: func(id: string, input: option<document>) -> result<list<row>, string>;
+}
+
+/// For a plugin that has both: one world can't include two that share their types.
+world plugin-with-tools-and-views {
+    include plugin-with-tools;
+    use types.{input as document};
+    use views.{row};
+
+    export view: func(id: string, input: option<document>) -> result<list<row>, string>;
+}

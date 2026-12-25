@@ -1,0 +1,171 @@
+{
+  "date": "2026-12-22",
+  "machine": {
+    "system": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD Ryzen 5 5600H with Radeon Graphics",
+    "threads": 12,
+    "memory_gb": 16
+  },
+  "versions": {
+    "knurl": "aed76c0",
+    "VS Code": "1.151.1"
+  },
+  "runs": 5,
+  "idle_seconds": 15,
+  "scenarios": {
+    "project of 34047 files": {
+      "knurl": {
+        "seconds": [
+          0.398,
+          0.426,
+          0.427,
+          0.4,
+          0.425
+        ],
+        "idle_memory_mb": 20.6,
+        "idle_committed_mb": 119.2,
+        "idle_cpu_percent": 1.56,
+        "processes": 1,
+        "median": 0.425
+      },
+      "VS Code": {
+        "seconds": [
+          1.717,
+          1.66,
+          1.641,
+          1.878,
+          2.123
+        ],
+        "idle_memory_mb": 857.6,
+        "idle_committed_mb": 1335.4,
+        "idle_cpu_percent": 8.23,
+        "processes": 11,
+        "median": 1.717
+      }
+    },
+    "project of 3862 files": {
+      "knurl": {
+        "seconds": [
+          0.401,
+          0.416,
+          0.422,
+          0.41,
+          0.434
+        ],
+        "idle_memory_mb": 20.7,
+        "idle_committed_mb": 119.6,
+        "idle_cpu_percent": 1.35,
+        "processes": 1,
+        "median": 0.416
+      },
+      "VS Code": {
+        "seconds": [
+          1.546,
+          1.584,
+          1.549,
+          1.507,
+          1.547
+        ],
+        "idle_memory_mb": 877.7,
+        "idle_committed_mb": 1327.6,
+        "idle_cpu_percent": 8.12,
+        "processes": 11,
+        "median": 1.547
+      }
+    },
+    "1.5 MB file, 40863 lines": {
+      "knurl": {
+        "seconds": [
+          0.41,
+          0.401,
+          0.431,
+          0.423,
+          0.439
+        ],
+        "idle_memory_mb": 65.4,
+        "idle_committed_mb": 164.1,
+        "idle_cpu_percent": 1.04,
+        "processes": 1,
+        "scroll_cpu_seconds": 1.22,
+        "median": 0.423
+      },
+      "VS Code": {
+        "seconds": [
+          1.855,
+          1.91,
+          1.867,
+          1.944,
+          1.884
+        ],
+        "idle_memory_mb": 1652.6,
+        "idle_committed_mb": 2135.6,
+        "idle_cpu_percent": 9.9,
+        "processes": 13,
+        "scroll_cpu_seconds": 5.84,
+        "median": 1.884
+      },
+      "VS Code, no TS service": {
+        "seconds": [
+          1.697,
+          1.85,
+          1.761,
+          1.801,
+          1.851
+        ],
+        "idle_memory_mb": 1190.8,
+        "idle_committed_mb": 1687.8,
+        "idle_cpu_percent": 6.77,
+        "processes": 10,
+        "scroll_cpu_seconds": 4.78,
+        "median": 1.801
+      }
+    },
+    "2.4 MB file, 25 lines": {
+      "knurl": {
+        "seconds": [
+          0.397,
+          0.412,
+          0.446,
+          0.455,
+          0.407
+        ],
+        "idle_memory_mb": 156.9,
+        "idle_committed_mb": 256.0,
+        "idle_cpu_percent": 0.62,
+        "processes": 1,
+        "scroll_cpu_seconds": 0.97,
+        "median": 0.412
+      },
+      "VS Code": {
+        "seconds": [
+          1.901,
+          1.976,
+          1.82,
+          1.824,
+          1.898
+        ],
+        "idle_memory_mb": 1788.4,
+        "idle_committed_mb": 2336.0,
+        "idle_cpu_percent": 19.69,
+        "processes": 13,
+        "scroll_cpu_seconds": 1.27,
+        "median": 1.898
+      },
+      "VS Code, no TS service": {
+        "seconds": [
+          1.76,
+          1.745,
+          1.734,
+          1.805,
+          1.817
+        ],
+        "idle_memory_mb": 756.1,
+        "idle_committed_mb": 1339.1,
+        "idle_cpu_percent": 6.77,
+        "processes": 10,
+        "scroll_cpu_seconds": 0.78,
+        "median": 1.76
+      }
+    }
+  }
+}

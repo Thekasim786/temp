@@ -1,0 +1,12 @@
+[package]
+name = "git"
+description = "Git without any UI: finding repositories, running the git command line safely, and reading its status, branches and file versions."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fileops.workspace = true
+procs.workspace = true
+url.workspace = true

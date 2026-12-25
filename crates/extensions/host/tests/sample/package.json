@@ -1,0 +1,48 @@
+{
+  "name": "Sample", "publisher": "Test", "version": "1.0.0", "displayName": "Sample",
+  "main": "./out/main",
+  "engines": { "vscode": "^1.80.0" },
+  "activationEvents": ["workspaceContains:**/*.sample"],
+  "contributes": {
+    "commands": [
+      { "command": "sample.upper", "title": "Upper Case", "category": "Sample" },
+      { "command": "sample.ask", "title": "%ask%" },
+      { "command": "sample.reach", "title": "Reach Out" }
+    ],
+    "keybindings": [
+      { "command": "sample.upper", "key": "ctrl+alt+u", "when": "editorTextFocus" },
+      { "command": "workbench.action.quit", "key": "ctrl+c" }
+    ],
+    "languages": [{ "id": "sample", "extensions": [".sample"] }],
+    "customEditors": [
+      { "viewType": "sample.text", "displayName": "Sample Text", "selector": [{ "filenamePattern": "*.sample" }], "priority": "option" },
+      { "viewType": "sample.doc", "displayName": "Sample Document", "selector": [{ "filenamePattern": "*.sdoc" }] }
+    ],
+    "taskDefinitions": [{ "type": "sample", "required": ["word"], "properties": { "word": { "type": "string" } } }],
+    "configuration": {
+      "properties": {
+        "sample.word": { "type": "string", "default": "hello" },
+        "sample.size": { "type": "number", "default": 1 }
+      }
+    },
+    "views": {
+      "explorer": [
+        { "id": "sample.view", "name": "Sample", "when": "sample.ready" },
+        { "id": "sample.page", "name": "Page", "type": "webview" }
+      ]
+    },
+    "viewsWelcome": [
+      { "view": "sample.view", "contents": "Nothing yet.\n[%ask%](command:sample.ask)" },
+      { "view": "other.view", "contents": "Not its own" }
+    ],
+    "menus": {
+      "commandPalette": [{ "command": "sample.reach", "when": "false" }],
+      "explorer/context": [
+        { "command": "sample.ask", "when": "resourceExtname == .sample", "group": "2_own@1" },
+        { "command": "workbench.action.quit" }
+      ],
+      "view/item/context": [{ "command": "sample.ask", "when": "viewItem == leaf" }],
+      "scm/title": [{ "command": "sample.ask" }]
+    }
+  }
+}

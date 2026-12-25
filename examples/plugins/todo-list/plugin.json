@@ -1,0 +1,13 @@
+{
+  "id": "todo-list",
+  "name": "To Do List",
+  "version": "1.0.0",
+  "description": "Lists the TODO, FIXME, HACK and BUG notes in your code. An example of a Knurl plugin with views.",
+  "api": 1,
+  "wasm": "todo_list.wasm",
+  "permissions": ["workspace:read"],
+  "views": [
+    { "id": "file", "title": "To Do in This File", "of": "document" },
+    { "id": "folder", "title": "To Do in the Folder", "of": "folder" }
+  ]
+}

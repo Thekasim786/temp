@@ -1,0 +1,23 @@
+[package]
+name = "extensions"
+description = "VS Code extensions without any UI: finding them on Open VSX, reading a .vsix, and converting its themes, icons and snippets. Of code, the language servers it has a recipe for are kept, and whole programs if the user turned them on (ADR-032)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+flate2.workspace = true
+image.workspace = true
+roxmltree.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+settings.workspace = true
+sha2.workspace = true
+text.workspace = true
+ureq.workspace = true
+url.workspace = true
+zip.workspace = true

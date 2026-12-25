@@ -1,0 +1,20 @@
+[package]
+name = "knurl"
+description = "A fast, resource-efficient native code editor written in Rust"
+readme = "../../README.md"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+dirs.workspace = true
+keymap.workspace = true
+gpui.workspace = true
+gpui_platform.workspace = true
+settings.workspace = true
+ui.workspace = true
+workbench.workspace = true
+
+[build-dependencies]
+embed-resource.workspace = true

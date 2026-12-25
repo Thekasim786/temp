@@ -1,0 +1,30 @@
+[package]
+name = "agent-cli"
+description = "The agent in a terminal (one-shot prompts or a conversation, approvals asked on the terminal) or behind an editor over ACP; keys from the OS credential store."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "knurl-agent"
+path = "src/main.rs"
+
+[dependencies]
+acp.workspace = true
+agent.workspace = true
+agent-providers.workspace = true
+ctrlc.workspace = true
+dirs.workspace = true
+rpassword.workspace = true
+jsonrpc.workspace = true
+plugins.workspace = true
+sandbox.workspace = true
+secrets.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+settings.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+futures.workspace = true

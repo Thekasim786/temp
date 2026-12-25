@@ -1,0 +1,192 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["vendor"]
+default-members = ["crates/app", "crates/run-helper"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+# Our crates. Rule: only `ui`, `keymap`, `editor`, `workbench` and `app` may depend on gpui.
+acp = { path = "crates/acp" }
+agent = { path = "crates/agent" }
+agent-providers = { path = "crates/agent-providers" }
+claude_code = { path = "crates/claude_code" }
+dap = { path = "crates/dap" }
+editor = { path = "crates/editor" }
+extensions = { path = "crates/extensions" }
+fileops = { path = "crates/fileops" }
+git = { path = "crates/git" }
+jsonrpc = { path = "crates/jsonrpc" }
+terminal = { path = "crates/terminal" }
+keymap = { path = "crates/keymap" }
+lsp = { path = "crates/lsp" }
+pages = { path = "crates/pages" }
+plugins = { path = "crates/plugins" }
+procs = { path = "crates/procs" }
+search = { path = "crates/search" }
+sandbox = { path = "crates/sandbox" }
+secrets = { path = "crates/secrets" }
+session = { path = "crates/session" }
+settings = { path = "crates/settings" }
+tasks = { path = "crates/tasks" }
+syntax = { path = "crates/syntax" }
+text = { path = "crates/text" }
+ui = { path = "crates/ui" }
+workbench = { path = "crates/workbench" }
+
+anyhow = "1.0.105"
+chardetng = "1.0.0"
+dirs = "6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+encoding_rs = "0.8.44"
+# GPUI is pre-1.0: pinned exactly, upgraded deliberately.
+gpui = "=0.3.0"
+# Linux has no windowing backend unless these are enabled; they do nothing elsewhere.
+gpui_platform = { version = "=0.3.0", features = ["wayland", "x11"] }
+# The integrated terminal: VT emulation, screen grid and pseudo-terminals (ConPTY on
+# Windows). ADR-017.
+alacritty_terminal = "0.26"
+# Async channels and stream helpers (file watcher to UI). Already used by GPUI.
+futures = "0.3"
+# Line diffs for the change bars in the editor gutter (histogram algorithm).
+imara-diff = { version = "0.2", default-features = false }
+# Gitignore-aware, parallel directory walking for quick open.
+ignore = "0.4"
+# Watching the open folder for changes made by other programs.
+notify = "9"
+# Language Server Protocol message types (our own transport and client). ADR-004.
+lsp-types = "0.97"
+# Fast substring search for find.
+memchr = "2"
+# HTTP for model providers: blocking, run on our own threads like the language server
+# and debugger clients, so no async runtime is needed. TLS through rustls with the
+# platform verifier, so corporate root certificates work, and aws-lc for post-quantum
+# key exchange. ADR-022.
+# ureq's own "rustls" feature would add a bundled root list we do not use.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
+# Endpoint URLs are parsed, not pattern-matched, before a key is sent to them.
+url = "2"
+# Images in a message to Claude Code. Already in the tree through gpui.
+base64 = "0.22"
+# Turning a pasted bitmap into PNG. The version gpui uses.
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
+# Local dates in snippets. Already used by GPUI.
+jiff = "0.2"
+# Reading VS Code extension packages (.vsix); only deflate, the one method they use.
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# The JavaScript debugger's release is a .tar.gz. The same flate2 zip already uses.
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
+# Running plugins, only in knurl-plugin. Few features: no WASI, threads, caches or
+# profiling, so nothing can be offered to a plugin by accident. ADR-030.
+wasmtime = { version = "52", default-features = false, features = ["component-model", "cranelift", "parallel-compilation", "runtime", "std"] }
+# Turns the .wasm file a compiler makes into a component, so that building a plugin takes
+# nothing but the compiler.
+wit-component = "0.264"
+# Tests of the plugin host write their plugins as text.
+wat = "1"
+wit-parser = "0.264"
+# Checking downloaded extensions against the registry's checksum. Already in the tree.
+roxmltree = "0.21"
+sha2 = "0.11"
+# Ctrl+C in the agent CLI cancels the running turn instead of killing the process.
+ctrlc = "3.5"
+# Typing an API key in the agent CLI without echoing it to the terminal.
+rpassword = "7.5"
+# Secrets in the OS credential store: Windows Credential Manager, the macOS keychain,
+# the Secret Service on Linux and the BSDs. The core crate and each platform's store
+# are linked directly (not the `keyring` umbrella), so only the native stores are
+# built and nothing can fall back to a file. ADR-023.
+keyring-core = "1.1"
+windows-native-keyring-store = "1"
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
+zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
+# Windows version information for the executable (also used by GPUI for its manifest).
+embed-resource = "3"
+# Markdown in the agent panel's answers: CommonMark plus tables, strikethrough and
+# task lists. No HTML output: the events are drawn as our own elements.
+pulldown-cmark = { version = "0.13", default-features = false }
+# Search in files. Linear-time matching, so a user's pattern cannot hang a search.
+regex = "1"
+# Windows system calls (moving files to the Recycle Bin). Already used by GPUI.
+windows-sys = "0.61"
+# The versions GPUI uses too; for the web pages of extensions (ADR-041).
+webview2-com = "0.39"
+windows = "0.62"
+# The version GPUI uses: the handle of its window, for those pages.
+raw-window-handle = "0.6"
+# The poller alacritty_terminal's pseudo-terminal traits are written against.
+polling = "3"
+# Unix system calls (renaming without replacing). Already used by GPUI and the terminal.
+libc = "0.2"
+# Grapheme-cluster boundaries for cursor movement. Already used by GPUI.
+unicode-segmentation = "1"
+# Column widths of wide (CJK) characters for word wrap. Already used by GPUI.
+unicode-width = "0.2"
+# Needed by GPUI actions that carry data.
+schemars = "1"
+# Only "\n" counts as a line break: files are normalized to LF on load and
+# converted back on save, so the editor never sees "\r\n" or Unicode separators.
+ropey = { version = "1.6.1", default-features = false, features = ["simd"] }
+tree-sitter = "0.27.3"
+tree-sitter-bash = "0.25.1"
+tree-sitter-batch = "0.11.1"
+tree-sitter-c = "0.24.2"
+tree-sitter-c-sharp = "0.25.0"
+tree-sitter-clojure-orchard = "0.2.9"
+tree-sitter-cmake = "0.7.6"
+tree-sitter-containerfile = "0.9.2"
+tree-sitter-cpp = "0.23.4"
+tree-sitter-css = "0.25.0"
+tree-sitter-dart = "0.3.0"
+tree-sitter-diff = "0.1.0"
+tree-sitter-elixir = "0.3.5"
+tree-sitter-erlang = "0.23.0"
+tree-sitter-go = "0.25.0"
+tree-sitter-graphql = "0.3.0"
+tree-sitter-groovy = "0.1.2"
+tree-sitter-haskell = "0.24.1"
+tree-sitter-hcl = "1.1.0"
+tree-sitter-html = "0.23.2"
+tree-sitter-ini = "1.4.0"
+tree-sitter-java = "0.23.5"
+tree-sitter-javascript = "0.25.0"
+tree-sitter-json = "0.24.8"
+tree-sitter-kotlin-sg = "0.4.1"
+tree-sitter-lua = "0.5.0"
+tree-sitter-make = "1.1.1"
+tree-sitter-md = "0.5.4"
+tree-sitter-nix = "0.3.0"
+tree-sitter-php = "0.25.2"
+tree-sitter-powershell = "0.26.6"
+tree-sitter-properties = "0.3.0"
+tree-sitter-proto = "0.6.1"
+tree-sitter-python = "0.25.0"
+tree-sitter-r = "1.3.0"
+tree-sitter-ruby = "0.23.1"
+tree-sitter-rust = "0.24.2"
+tree-sitter-scala = "0.26.15"
+tree-sitter-sqlite3 = "0.1.0"
+tree-sitter-svelte-ng = "1.0.2"
+tree-sitter-swift = "0.7.4"
+tree-sitter-toml-ng = "0.7.0"
+tree-sitter-typescript = "0.23.2"
+tree-sitter-xml = "0.7.0"
+tree-sitter-yaml = "0.7.2"
+tree-sitter-zig = "1.1.2"
+
+# GPUI's Windows backend with one change: it sleeps while no window needs a frame.
+# vendor/gpui_platform_windows/CHANGES.md, ADR-039.
+[patch.crates-io]
+gpui_platform_windows = { path = "vendor/gpui_platform_windows" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

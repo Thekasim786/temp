@@ -1,0 +1,32 @@
+{
+  "id": "text-tools",
+  "name": "Text Tools",
+  "version": "1.1.0",
+  "description": "Sorts and cleans up lines, and formats INI files. An example of a Knurl plugin.",
+  "api": 1,
+  "wasm": "text_tools.wasm",
+  "permissions": [],
+  "commands": [
+    { "id": "sort", "title": "Sort Selected Lines", "key": "ctrl+alt+shift+s", "mac": "cmd+alt+shift+s" },
+    { "id": "unique", "title": "Remove Repeated Lines" },
+    { "id": "count", "title": "Count Words" }
+  ],
+  "formatters": [
+    { "command": "format-ini", "languages": ["ini"] }
+  ],
+  "status": [
+    { "command": "status", "title": "Words", "languages": ["markdown", "plaintext"], "click": "count" }
+  ],
+  "tools": [
+    {
+      "name": "count",
+      "description": "Counts the lines, words and characters of a text exactly. Use it instead of counting yourself.",
+      "parameters": {
+        "type": "object",
+        "properties": { "text": { "type": "string", "description": "The text to count" } },
+        "required": ["text"],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

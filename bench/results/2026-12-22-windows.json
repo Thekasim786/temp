@@ -1,0 +1,53 @@
+{
+  "date": "2026-12-22",
+  "machine": {
+    "system": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD Ryzen 5 5600H with Radeon Graphics",
+    "threads": 12,
+    "memory_gb": 16
+  },
+  "runs": 10,
+  "idle_seconds": 60,
+  "editors": {
+    "knurl": {
+      "startup_seconds": [
+        0.416,
+        0.383,
+        0.373,
+        0.4,
+        0.371,
+        0.401,
+        0.39,
+        0.375,
+        0.369,
+        0.394
+      ],
+      "idle_memory_mb": 22.4,
+      "idle_committed_mb": 121.1,
+      "idle_cpu_percent": 1.07,
+      "processes": 1,
+      "version": "8ad163a",
+      "startup_median": 0.387
+    },
+    "VS Code": {
+      "startup_seconds": [
+        1.555,
+        1.478,
+        1.47,
+        1.496,
+        1.471,
+        1.499,
+        1.453,
+        1.471,
+        1.478,
+        1.498
+      ],
+      "idle_memory_mb": 553.3,
+      "idle_committed_mb": 962.4,
+      "idle_cpu_percent": 1.77,
+      "processes": 10,
+      "version": "1.151.1",
+      "startup_median": 1.478
+    }
+  }
+}

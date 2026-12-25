@@ -1,0 +1,68 @@
+{
+  "date": "2026-12-24",
+  "machine": {
+    "system": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD Ryzen 5 5600H with Radeon Graphics",
+    "threads": 12,
+    "memory_gb": 16
+  },
+  "runs": 10,
+  "idle_seconds": 60,
+  "editors": {
+    "knurl": {
+      "startup_seconds": [
+        0.408,
+        0.374,
+        0.406,
+        0.374,
+        0.392,
+        0.38,
+        0.414,
+        0.428,
+        0.388,
+        0.417
+      ],
+      "idle_memory_mb": 22.2,
+      "idle_committed_mb": 120.9,
+      "idle_cpu_percent": 0.6,
+      "processes": 1,
+      "process_names": [
+        "knurl.exe"
+      ],
+      "version": "6ae9aff",
+      "startup_median": 0.399
+    },
+    "VS Code": {
+      "startup_seconds": [
+        1.651,
+        1.585,
+        1.626,
+        1.6,
+        1.65,
+        1.689,
+        1.85,
+        1.749,
+        1.895,
+        2.527
+      ],
+      "idle_memory_mb": 558.5,
+      "idle_committed_mb": 998.8,
+      "idle_cpu_percent": 0.62,
+      "processes": 10,
+      "process_names": [
+        "code.exe",
+        "code.exe",
+        "code.exe",
+        "code.exe",
+        "code.exe",
+        "code.exe",
+        "code.exe",
+        "code.exe",
+        "conhost.exe",
+        "copilot-runtime.exe"
+      ],
+      "version": "1.151.1",
+      "startup_median": 1.67
+    }
+  }
+}

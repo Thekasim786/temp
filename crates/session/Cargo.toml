@@ -1,0 +1,15 @@
+[package]
+name = "session"
+description = "What a window had open and the text not saved yet, kept on disk so that neither a restart nor a crash loses it. No UI."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+encoding_rs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+text.workspace = true

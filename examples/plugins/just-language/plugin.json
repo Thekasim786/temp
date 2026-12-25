@@ -1,0 +1,26 @@
+{
+  "id": "just-language",
+  "name": "Just",
+  "version": "1.0.0",
+  "description": "Colors justfiles, the recipes of the command runner just. An example of a plugin without code.",
+  "api": 1,
+  "languages": [
+    {
+      "id": "just",
+      "name": "Just",
+      "extensions": ["just"],
+      "files": ["justfile", ".justfile"],
+      "lineComments": ["#"],
+      "strings": [
+        { "open": "\"\"\"", "close": "\"\"\"", "escape": "\\", "multiline": true },
+        { "open": "'''", "close": "'''", "multiline": true },
+        { "open": "\"", "close": "\"", "escape": "\\" },
+        { "open": "'", "close": "'" },
+        { "open": "`", "close": "`" }
+      ],
+      "keywords": ["alias", "assert", "else", "export", "if", "import", "mod", "set", "unexport"],
+      "constants": ["true", "false"],
+      "wordCharacters": "-"
+    }
+  ]
+}

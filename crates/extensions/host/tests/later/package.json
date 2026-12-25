@@ -1,0 +1,4 @@
+{
+  "name": "later", "publisher": "test", "version": "1.0.0", "main": "./main.js",
+  "contributes": { "views": { "explorer": [{ "id": "later.view", "name": "Later" }] } }
+}

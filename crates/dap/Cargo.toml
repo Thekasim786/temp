@@ -1,0 +1,16 @@
+[package]
+name = "dap"
+description = "A Debug Adapter Protocol client without any UI: messages, adapter processes, launch configurations and their variables."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+futures.workspace = true
+jsonrpc.workspace = true
+procs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+settings.workspace = true
+tasks.workspace = true

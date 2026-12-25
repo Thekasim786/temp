@@ -1,0 +1,18 @@
+[package]
+name = "editor"
+description = "The code editor view: input, selection, undo, rendering."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+futures.workspace = true
+gpui.workspace = true
+jiff.workspace = true
+syntax.workspace = true
+text.workspace = true
+ui.workspace = true
+unicode-segmentation.workspace = true
+unicode-width.workspace = true

@@ -1,0 +1,86 @@
+{
+  "date": "2026-12-24",
+  "machine": {
+    "system": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD Ryzen 5 5600H with Radeon Graphics",
+    "threads": 12,
+    "memory_gb": 16
+  },
+  "versions": {
+    "knurl": "e4e068f",
+    "VS Code": "1.151.1"
+  },
+  "runs": 3,
+  "idle_seconds": 30,
+  "scenarios": {
+    "project of 451 files": {
+      "knurl": {
+        "seconds": [
+          0.371,
+          0.366,
+          0.408
+        ],
+        "idle_memory_mb": 20.3,
+        "idle_committed_mb": 118.9,
+        "idle_cpu_percent": 3.65,
+        "processes": 1,
+        "median": 0.371
+      },
+      "VS Code": {
+        "seconds": [
+          1.622,
+          2.129,
+          1.765
+        ],
+        "idle_memory_mb": 551.3,
+        "idle_committed_mb": 955.5,
+        "idle_cpu_percent": 0.73,
+        "processes": 10,
+        "median": 1.765
+      },
+      "Knurl, extensions": {
+        "seconds": [
+          0.37,
+          0.388,
+          0.417
+        ],
+        "idle_memory_mb": 97.2,
+        "idle_committed_mb": 209.5,
+        "idle_cpu_percent": 0.57,
+        "processes": 5,
+        "extensions_running": 2,
+        "median": 0.388
+      },
+      "VS Code, extensions": {
+        "seconds": [
+          1.578,
+          1.598,
+          1.528
+        ],
+        "idle_memory_mb": 756.4,
+        "idle_committed_mb": 1238.5,
+        "idle_cpu_percent": 0.47,
+        "processes": 14,
+        "extensions_running": [
+          "Anthropic.claude-code",
+          "TypeScriptTeam.jsts-chat-features",
+          "google.google-antigravity",
+          "ritwickdey.LiveServer"
+        ],
+        "median": 1.578
+      },
+      "VS Code, editor only": {
+        "seconds": [
+          1.584,
+          1.67,
+          1.656
+        ],
+        "idle_memory_mb": 516.9,
+        "idle_committed_mb": 912.4,
+        "idle_cpu_percent": 0.62,
+        "processes": 10,
+        "median": 1.656
+      }
+    }
+  }
+}

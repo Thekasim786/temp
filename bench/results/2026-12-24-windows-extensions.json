@@ -1,0 +1,120 @@
+{
+  "date": "2026-12-24",
+  "machine": {
+    "system": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD Ryzen 5 5600H with Radeon Graphics",
+    "threads": 12,
+    "memory_gb": 16
+  },
+  "versions": {
+    "knurl": "e4e068f",
+    "VS Code": "1.151.1"
+  },
+  "runs": 10,
+  "idle_seconds": 30,
+  "scenarios": {
+    "project of 451 files": {
+      "knurl": {
+        "seconds": [
+          0.374,
+          0.373,
+          0.352,
+          0.382,
+          0.385,
+          0.398,
+          0.369,
+          0.39,
+          0.39,
+          0.394
+        ],
+        "idle_memory_mb": 20.3,
+        "idle_committed_mb": 118.9,
+        "idle_cpu_percent": 0.26,
+        "processes": 1,
+        "median": 0.384
+      },
+      "VS Code": {
+        "seconds": [
+          1.576,
+          1.578,
+          1.566,
+          1.537,
+          1.557,
+          1.665,
+          1.754,
+          1.7,
+          1.714,
+          1.773
+        ],
+        "idle_memory_mb": 550.2,
+        "idle_committed_mb": 968.9,
+        "idle_cpu_percent": 0.42,
+        "processes": 10,
+        "median": 1.622
+      },
+      "Knurl, extensions": {
+        "seconds": [
+          0.4,
+          0.401,
+          0.379,
+          0.394,
+          0.404,
+          0.367,
+          0.447,
+          0.398,
+          0.403,
+          0.425
+        ],
+        "idle_memory_mb": 97.5,
+        "idle_committed_mb": 210.4,
+        "idle_cpu_percent": 2.4,
+        "processes": 5,
+        "extensions_running": 2,
+        "median": 0.401
+      },
+      "VS Code, extensions": {
+        "seconds": [
+          1.622,
+          1.618,
+          1.572,
+          1.624,
+          1.692,
+          1.567,
+          1.724,
+          1.749,
+          1.774,
+          1.775
+        ],
+        "idle_memory_mb": 673.2,
+        "idle_committed_mb": 1156.9,
+        "idle_cpu_percent": 0.62,
+        "processes": 12,
+        "extensions_running": [
+          "TypeScriptTeam.jsts-chat-features",
+          "google.google-antigravity",
+          "ritwickdey.LiveServer"
+        ],
+        "median": 1.658
+      },
+      "VS Code, editor only": {
+        "seconds": [
+          1.547,
+          1.542,
+          1.576,
+          1.552,
+          1.727,
+          1.571,
+          1.922,
+          1.755,
+          1.804,
+          1.727
+        ],
+        "idle_memory_mb": 514.4,
+        "idle_committed_mb": 906.8,
+        "idle_cpu_percent": 0.31,
+        "processes": 10,
+        "median": 1.651
+      }
+    }
+  }
+}
